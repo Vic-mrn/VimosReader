@@ -58,11 +58,13 @@ public:
 
     void setTheme(AeroThemeId theme);
     AeroThemeId themeId() const { return themeId_; }
+    void setAccentColor(AccentColor accent);
+    AccentColor accentColor() const { return accentColor_; }
     void setBackgroundStyle(BackgroundStyle style);
     BackgroundStyle backgroundStyle() const { return bgStyle_; }
     void reloadWallpaper();
     bool hasCustomWallpaper() const { return hasCustomBg_; }
-    const AeroPalette& palette() const { return getAeroPalette(themeId_); }
+    const AeroPalette& palette() const { return activePalette_; }
 
     void update(float dt, bool animateBubbles);
     void beginFrame(Color clearColor);
@@ -131,6 +133,8 @@ private:
     SDL_Renderer* renderer_ = nullptr;
     FontManager fonts_;
     AeroThemeId themeId_ = AeroThemeId::AquaCielo;
+    AccentColor accentColor_ = AccentColor::Blue;
+    AeroPalette activePalette_{};
     BackgroundStyle bgStyle_ = BackgroundStyle::Classic;
     bool hasCustomBg_ = false;
     int bgTexW_ = 0;

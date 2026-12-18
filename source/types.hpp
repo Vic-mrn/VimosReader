@@ -10,7 +10,7 @@ constexpr int LOGICAL_W = 1280;
 constexpr int LOGICAL_H = 720;
 
 constexpr const char* APP_NAME      = "Vimo's Reader";
-constexpr const char* APP_VERSION   = "1.3.0";
+constexpr const char* APP_VERSION   = "1.3.1";
 constexpr const char* DATA_DIR      = "sdmc:/switch/VimosReader";
 constexpr const char* DEFAULT_BOOKS = "sdmc:/Books";
 constexpr const char* ALT_BOOKS     = "sdmc:/switch/VimosReader/books";
@@ -67,6 +67,68 @@ inline bool isComicFormat(BookFormat f) {
            f == BookFormat::CB7 || f == BookFormat::CBT;
 }
 
+enum class Language : int {
+    English = 0,
+    Spanish = 1,
+    Portuguese = 2,
+    Count = 3,
+};
+
+inline Language& appLanguage() {
+    static Language lang = Language::English;
+    return lang;
+}
+
+inline void setAppLanguage(Language lang) {
+    appLanguage() = lang;
+}
+
+inline const char* tr(const char* en, const char* es, const char* pt) {
+    switch (appLanguage()) {
+        case Language::Spanish:    return es;
+        case Language::Portuguese: return pt;
+        case Language::English:
+        default:                   return en;
+    }
+}
+
+inline const char* languageName(Language l) {
+    switch (l) {
+        case Language::Spanish:    return "Español";
+        case Language::Portuguese: return "Português";
+        case Language::English:
+        default:                   return "English";
+    }
+}
+
+enum class AccentColor : int {
+    Blue = 0,
+    Cyan = 1,
+    Purple = 2,
+    Pink = 3,
+    Red = 4,
+    Orange = 5,
+    Green = 6,
+    Teal = 7,
+    Amber = 8,
+    Count = 9,
+};
+
+inline const char* accentColorName(AccentColor a) {
+    switch (a) {
+        case AccentColor::Cyan:   return tr("Cyan", "Cian", "Ciano");
+        case AccentColor::Purple: return tr("Purple", "Morado", "Roxo");
+        case AccentColor::Pink:   return tr("Pink", "Rosa", "Rosa");
+        case AccentColor::Red:    return tr("Red", "Rojo", "Vermelho");
+        case AccentColor::Orange: return tr("Orange", "Naranja", "Laranja");
+        case AccentColor::Green:  return tr("Green", "Verde", "Verde");
+        case AccentColor::Teal:   return tr("Teal", "Turquesa", "Turquesa");
+        case AccentColor::Amber:  return tr("Amber", "Ámbar", "Âmbar");
+        case AccentColor::Blue:
+        default:                  return tr("Blue", "Azul", "Azul");
+    }
+}
+
 enum class AeroThemeId : int {
     AquaCielo = 0,
     AuroraVista = 1,
@@ -77,15 +139,19 @@ enum class AeroThemeId : int {
     Count = 6,
 };
 
+inline bool themeSupportsAccent(AeroThemeId t) {
+    return t == AeroThemeId::ModoOscuro || t == AeroThemeId::Minimalista;
+}
+
 inline const char* aeroThemeName(AeroThemeId t) {
     switch (t) {
-        case AeroThemeId::AquaCielo:   return "Aqua Cielo";
+        case AeroThemeId::AquaCielo:   return tr("Aqua Sky", "Aqua Cielo", "Aqua Céu");
         case AeroThemeId::AuroraVista: return "Aurora Vista";
-        case AeroThemeId::Esmeralda:   return "Esmeralda";
-        case AeroThemeId::ModoOscuro:  return "Oscuro";
-        case AeroThemeId::Minimalista: return "Minimalista";
+        case AeroThemeId::Esmeralda:   return tr("Emerald", "Esmeralda", "Esmeralda");
+        case AeroThemeId::ModoOscuro:  return tr("Dark", "Oscuro", "Escuro");
+        case AeroThemeId::Minimalista: return tr("Minimal", "Minimalista", "Minimalista");
         case AeroThemeId::LiquidGlass: return "Liquid Glass";
-        default:                       return "Aqua Cielo";
+        default:                       return tr("Aqua Sky", "Aqua Cielo", "Aqua Céu");
     }
 }
 
@@ -101,13 +167,13 @@ enum class BackgroundStyle : int {
 
 inline const char* backgroundStyleName(BackgroundStyle b) {
     switch (b) {
-        case BackgroundStyle::Classic:   return "Clásico";
+        case BackgroundStyle::Classic:   return tr("Classic", "Clásico", "Clássico");
         case BackgroundStyle::Aurora:    return "Aurora";
-        case BackgroundStyle::Waves:     return "Olas";
+        case BackgroundStyle::Waves:     return tr("Waves", "Olas", "Ondas");
         case BackgroundStyle::Minimal:   return "Minimal";
-        case BackgroundStyle::DarkGlass: return "Noche";
-        case BackgroundStyle::Custom:    return "Personalizado";
-        default:                         return "Clásico";
+        case BackgroundStyle::DarkGlass: return tr("Night", "Noche", "Noite");
+        case BackgroundStyle::Custom:    return tr("Custom", "Personalizado", "Personalizado");
+        default:                         return tr("Classic", "Clásico", "Clássico");
     }
 }
 
@@ -122,12 +188,12 @@ enum class ReadingTheme : int {
 
 inline const char* readingThemeName(ReadingTheme t) {
     switch (t) {
-        case ReadingTheme::Light:        return "Claro";
-        case ReadingTheme::Sepia:        return "Sepia";
-        case ReadingTheme::Dark:         return "Noche";
+        case ReadingTheme::Light:        return tr("Light", "Claro", "Claro");
+        case ReadingTheme::Sepia:        return tr("Sepia", "Sepia", "Sépia");
+        case ReadingTheme::Dark:         return tr("Dark", "Noche", "Noite");
         case ReadingTheme::OLED:         return "OLED";
-        case ReadingTheme::HighContrast: return "Contraste";
-        default:                         return "Claro";
+        case ReadingTheme::HighContrast: return tr("Contrast", "Contraste", "Contraste");
+        default:                         return tr("Light", "Claro", "Claro");
     }
 }
 
@@ -141,11 +207,11 @@ enum class FitMode : int {
 
 inline const char* fitModeName(FitMode m) {
     switch (m) {
-        case FitMode::FitPage:   return "Página";
-        case FitMode::FitWidth:  return "Ancho";
-        case FitMode::FitHeight: return "Alto";
-        case FitMode::Original:  return "Real";
-        default:                 return "Página";
+        case FitMode::FitPage:   return tr("Page", "Página", "Página");
+        case FitMode::FitWidth:  return tr("Width", "Ancho", "Largura");
+        case FitMode::FitHeight: return tr("Height", "Alto", "Altura");
+        case FitMode::Original:  return tr("Original", "Real", "Original");
+        default:                 return tr("Page", "Página", "Página");
     }
 }
 
@@ -158,10 +224,10 @@ enum class PageLayout : int {
 
 inline const char* pageLayoutName(PageLayout l) {
     switch (l) {
-        case PageLayout::Single:   return "Simple";
-        case PageLayout::Double:   return "Doble";
+        case PageLayout::Single:   return tr("Single", "Simple", "Simples");
+        case PageLayout::Double:   return tr("Double", "Doble", "Dupla");
         case PageLayout::Vertical: return "Vertical";
-        default:                   return "Simple";
+        default:                   return tr("Single", "Simple", "Simples");
     }
 }
 
@@ -169,7 +235,7 @@ inline const char* rotationLabel(int deg) {
     switch (deg) {
         case 90:  return "Vertical 90°";
         case 270: return "Vertical 270°";
-        case 180: return "Invertida";
+        case 180: return tr("Inverted", "Invertida", "Invertida");
         default:  return "Horizontal";
     }
 }
@@ -186,13 +252,13 @@ enum class LibraryTab : int {
 
 inline const char* libraryTabName(LibraryTab t) {
     switch (t) {
-        case LibraryTab::All:       return "Todos";
-        case LibraryTab::Recent:    return "Recientes";
-        case LibraryTab::Favorites: return "Favoritos";
-        case LibraryTab::Comics:    return "Cómics";
-        case LibraryTab::Books:     return "Libros";
-        case LibraryTab::Settings:  return "Ajustes";
-        default:                    return "Todos";
+        case LibraryTab::All:       return tr("All", "Todos", "Todos");
+        case LibraryTab::Recent:    return tr("Recent", "Recientes", "Recentes");
+        case LibraryTab::Favorites: return tr("Favorites", "Favoritos", "Favoritos");
+        case LibraryTab::Comics:    return tr("Comics", "Cómics", "HQs");
+        case LibraryTab::Books:     return tr("Books", "Libros", "Livros");
+        case LibraryTab::Settings:  return tr("Settings", "Ajustes", "Ajustes");
+        default:                    return tr("All", "Todos", "Todos");
     }
 }
 
@@ -206,11 +272,11 @@ enum class SortMode : int {
 
 inline const char* sortModeName(SortMode s) {
     switch (s) {
-        case SortMode::TitleAsc:  return "Título A-Z";
-        case SortMode::TitleDesc: return "Título Z-A";
-        case SortMode::Recent:    return "Recientes";
-        case SortMode::Format:    return "Formato";
-        default:                  return "Título A-Z";
+        case SortMode::TitleAsc:  return tr("Title A-Z", "Título A-Z", "Título A-Z");
+        case SortMode::TitleDesc: return tr("Title Z-A", "Título Z-A", "Título Z-A");
+        case SortMode::Recent:    return tr("Recent", "Recientes", "Recentes");
+        case SortMode::Format:    return tr("Format", "Formato", "Formato");
+        default:                  return tr("Title A-Z", "Título A-Z", "Título A-Z");
     }
 }
 
@@ -218,8 +284,8 @@ inline const char* sortModeShortName(SortMode s) {
     switch (s) {
         case SortMode::TitleAsc:  return "A-Z";
         case SortMode::TitleDesc: return "Z-A";
-        case SortMode::Recent:    return "Reciente";
-        case SortMode::Format:    return "Tipo";
+        case SortMode::Recent:    return tr("Recent", "Reciente", "Recente");
+        case SortMode::Format:    return tr("Type", "Tipo", "Tipo");
         default:                  return "A-Z";
     }
 }
@@ -254,7 +320,9 @@ struct BookState {
 };
 
 struct AppSettings {
+    Language language = Language::English;
     AeroThemeId aeroTheme = AeroThemeId::AquaCielo;
+    AccentColor accentColor = AccentColor::Blue;
     BackgroundStyle backgroundStyle = BackgroundStyle::Classic;
     LibraryViewMode viewMode = LibraryViewMode::Grid;
     SortMode sortMode = SortMode::TitleAsc;

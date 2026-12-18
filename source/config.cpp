@@ -68,7 +68,9 @@ bool ConfigStore::load() {
     }
 
     if (const auto* s = root.get("settings"); s && s->isObject()) {
+        settings.language = clampEnum(s->getInt("language", 0), Language::Count, Language::English);
         settings.aeroTheme = clampEnum(s->getInt("aeroTheme", 0), AeroThemeId::Count, AeroThemeId::AquaCielo);
+        settings.accentColor = clampEnum(s->getInt("accentColor", 0), AccentColor::Count, AccentColor::Blue);
         settings.backgroundStyle = clampEnum(s->getInt("backgroundStyle", 0), BackgroundStyle::Count, BackgroundStyle::Classic);
         settings.viewMode = (s->getInt("viewMode", 0) == 1) ? LibraryViewMode::List : LibraryViewMode::Grid;
         settings.sortMode = clampEnum(s->getInt("sortMode", 0), SortMode::Count, SortMode::TitleAsc);
@@ -149,7 +151,9 @@ bool ConfigStore::save() const {
     JsonValue root = JsonValue::makeObject();
 
     JsonValue s = JsonValue::makeObject();
+    s.set("language", JsonValue(static_cast<int>(settings.language)));
     s.set("aeroTheme", JsonValue(static_cast<int>(settings.aeroTheme)));
+    s.set("accentColor", JsonValue(static_cast<int>(settings.accentColor)));
     s.set("backgroundStyle", JsonValue(static_cast<int>(settings.backgroundStyle)));
     s.set("viewMode", JsonValue(static_cast<int>(settings.viewMode)));
     s.set("sortMode", JsonValue(static_cast<int>(settings.sortMode)));

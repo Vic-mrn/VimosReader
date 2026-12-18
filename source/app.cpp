@@ -61,12 +61,12 @@ static IconId tabIcon(LibraryTab t) {
 
 static const char* settingsCatName(SettingsCategory c) {
     switch (c) {
-        case SettingsCategory::Appearance: return "Apariencia";
-        case SettingsCategory::Library:    return "Biblioteca";
-        case SettingsCategory::Reading:    return "Lectura";
+        case SettingsCategory::Appearance: return tr("Appearance", "Apariencia", "Aparência");
+        case SettingsCategory::Library:    return tr("Library", "Biblioteca", "Biblioteca");
+        case SettingsCategory::Reading:    return tr("Reading", "Lectura", "Leitura");
         case SettingsCategory::Epub:       return "EPUB";
         case SettingsCategory::Info:       return "Info";
-        default:                           return "Apariencia";
+        default:                           return tr("Appearance", "Apariencia", "Aparência");
     }
 }
 
@@ -109,6 +109,7 @@ bool App::init() {
 #endif
 
     config_.load();
+    setAppLanguage(config_.settings.language);
 
     if (config_.settings.rememberLastTab) {
         int lt = std::clamp(config_.settings.lastTab, 0, static_cast<int>(LibraryTab::Settings) - 1);
@@ -119,6 +120,7 @@ bool App::init() {
     if (!renderer_.init()) {
         return false;
     }
+    renderer_.setAccentColor(config_.settings.accentColor);
     renderer_.setTheme(config_.settings.aeroTheme);
     renderer_.setBackgroundStyle(config_.settings.backgroundStyle);
     input_.init();
@@ -237,7 +239,7 @@ void App::openSelectedBook(int visibleIdx) {
     if (reader_.open(b.path, config_, renderer_, sys_.appletMode, err)) {
         screen_ = AppScreen::Reader;
     } else {
-        showToast(err.empty() ? "No se pudo abrir el archivo." : err, 3.6f);
+        showToast(err.empty() ? tr("Could not open file.", "No se pudo abrir el archivo.", "Não foi possível abrir o arquivo.") : err, 3.6f);
     }
 }
 
@@ -247,7 +249,8 @@ void App::toggleFavoriteSelected(int visibleIdx) {
     BookState& st = config_.getOrCreateBook(b.path, b.format);
     st.favorite = !st.favorite;
     config_.save();
-    showToast(st.favorite ? "Añadido a favoritos" : "Quitado de favoritos");
+    showToast(st.favorite ? tr("Added to favorites", "Añadido a favoritos", "Adicionado aos favoritos")
+                          : tr("Removed from favorites", "Quitado de favoritos", "Removido dos favoritos"));
     if (activeTab_ == LibraryTab::Favorites) {
         library_.rebuildView(activeTab_, config_.settings.sortMode, config_);
         libCursor_ = std::clamp(libCursor_, 0, std::max(0, library_.visibleCount() - 1));
@@ -287,7 +290,8 @@ void App::ensureCursorVisible() {
 
 int App::settingsRowCount(SettingsCategory cat) const {
     switch (cat) {
-        case SettingsCategory::Appearance: return 3;
+        case SettingsCategory::Appearance:
+            return themeSupportsAccent(config_.settings.aeroTheme) ? 5 : 4;
         case SettingsCategory::Library:    return 6;
         case SettingsCategory::Reading:    return 14;
         case SettingsCategory::Epub:       return 4;
@@ -359,18 +363,27 @@ void App::updateSettingsTab(const InputState& in) {
     auto& s = config_.settings;
 
     if (settingsCat_ == SettingsCategory::Appearance) {
+        bool hasAccent = themeSupportsAccent(s.aeroTheme);
         if (settingsCursor_ == 0) {
+            int n = static_cast<int>(Language::Count);
+            s.language = static_cast<Language>((static_cast<int>(s.language) + step + n) % n);
+            setAppLanguage(s.language);
+        } else if (settingsCursor_ == 1) {
             int n = static_cast<int>(AeroThemeId::Count);
             s.aeroTheme = static_cast<AeroThemeId>((static_cast<int>(s.aeroTheme) + step + n) % n);
             renderer_.setTheme(s.aeroTheme);
-        } else if (settingsCursor_ == 1) {
+        } else if (hasAccent && settingsCursor_ == 2) {
+            int n = static_cast<int>(AccentColor::Count);
+            s.accentColor = static_cast<AccentColor>((static_cast<int>(s.accentColor) + step + n) % n);
+            renderer_.setAccentColor(s.accentColor);
+        } else if (settingsCursor_ == (hasAccent ? 3 : 2)) {
             int n = static_cast<int>(BackgroundStyle::Count);
             s.backgroundStyle = static_cast<BackgroundStyle>((static_cast<int>(s.backgroundStyle) + step + n) % n);
             renderer_.setBackgroundStyle(s.backgroundStyle);
             if (s.backgroundStyle == BackgroundStyle::Custom) {
                 renderer_.reloadWallpaper();
             }
-        } else if (settingsCursor_ == 2) {
+        } else if (settingsCursor_ == (hasAccent ? 4 : 3)) {
             s.animateBubbles = !s.animateBubbles;
         }
     } else if (settingsCat_ == SettingsCategory::Library) {
@@ -388,11 +401,11 @@ void App::updateSettingsTab(const InputState& in) {
         } else if (settingsCursor_ == 4) {
             rescanLibrary();
             char buf[64];
-            std::snprintf(buf, sizeof(buf), "Biblioteca: %d archivos", library_.totalScanned());
+            std::snprintf(buf, sizeof(buf), "%s: %d", tr("Library", "Biblioteca", "Biblioteca"), library_.totalScanned());
             showToast(buf);
         } else if (settingsCursor_ == 5) {
             library_.clearCoverCache();
-            showToast("Caché de portadas limpiada");
+            showToast(tr("Cover cache cleared", "Caché de portadas limpiada", "Cache de capas limpo"));
         }
     } else if (settingsCat_ == SettingsCategory::Reading) {
         if (settingsCursor_ == 0) {
@@ -544,7 +557,7 @@ void App::updateLibrary(float dt, const InputState& in) {
             if (emptyScan.contains(in.touchX, in.touchY)) {
                 rescanLibrary();
                 char buf[64];
-                std::snprintf(buf, sizeof(buf), "Encontrados: %d", library_.totalScanned());
+                std::snprintf(buf, sizeof(buf), "%s: %d", tr("Found", "Encontrados", "Encontrados"), library_.totalScanned());
                 showToast(buf);
                 return;
             }
@@ -582,7 +595,7 @@ void App::updateLibrary(float dt, const InputState& in) {
         if (in.isDown(Button::A)) {
             rescanLibrary();
             char buf[64];
-            std::snprintf(buf, sizeof(buf), "Encontrados: %d", library_.totalScanned());
+            std::snprintf(buf, sizeof(buf), "%s: %d", tr("Found", "Encontrados", "Encontrados"), library_.totalScanned());
             showToast(buf);
         }
         return;
@@ -628,7 +641,7 @@ void App::renderSettingsTab() {
     renderer_.drawGlassPanel(SETTINGS_SIDEBAR, 22, false, true, 0.92f);
     int sideHeadCY = SETTINGS_SIDEBAR.y + 30;
     renderer_.drawIcon(IconId::Gear, SETTINGS_SIDEBAR.x + 30, sideHeadCY, 20, p.textPrimary);
-    renderer_.drawTextCenteredY("Ajustes", SETTINGS_SIDEBAR.x + 48, sideHeadCY, 21,
+    renderer_.drawTextCenteredY(tr("Settings", "Ajustes", "Ajustes"), SETTINGS_SIDEBAR.x + 48, sideHeadCY, 21,
                                 p.textPrimary, true, TextAlign::Left, true, p.textShadowLight);
     renderer_.drawDivider(SETTINGS_SIDEBAR.x + 18, SETTINGS_SIDEBAR.y + 54, SETTINGS_SIDEBAR.w - 36, false);
 
@@ -646,7 +659,7 @@ void App::renderSettingsTab() {
     renderer_.drawTextCenteredY("/", sx, sy, 14, p.textSecondary, true);
     sx += 12;
     sx += renderer_.drawButtonGlyph(sx, sy, "ZR", false) + 8;
-    renderer_.drawTextCenteredY("Sección", sx, sy, 14, p.textSecondary, true);
+    renderer_.drawTextCenteredY(tr("Section", "Sección", "Seção"), sx, sy, 14, p.textSecondary, true);
 
     // Right options panel
     renderer_.drawGlassPanel(SETTINGS_PANEL, 22, false, true, 0.94f);
@@ -666,26 +679,26 @@ void App::renderSettingsTab() {
             renderer_.drawTextCenteredY(desc, x + kw + 12, y + 12, 16, p.textPrimary, false);
         };
 
-        renderer_.drawText("Biblioteca", col1, y0, 19, p.textPrimary, true, TextAlign::Left, true, p.textShadowLight);
-        drawBinding(col1, y0 + 38, "A", "Abrir libro");
-        drawBinding(col1, y0 + 78, "Y", "Favorito");
-        drawBinding(col1, y0 + 118, "L/R", "Pestañas");
-        drawBinding(col1, y0 + 158, "ZL", "Cuadrícula / Lista");
-        drawBinding(col1, y0 + 198, "ZR", "Ordenar");
-        drawBinding(col1, y0 + 238, "X", "Ajustes");
-        drawBinding(col1, y0 + 278, "−", "Cambiar tema");
-        drawBinding(col1, y0 + 318, "+", "Salir");
+        renderer_.drawText(tr("Library", "Biblioteca", "Biblioteca"), col1, y0, 19, p.textPrimary, true, TextAlign::Left, true, p.textShadowLight);
+        drawBinding(col1, y0 + 38, "A", tr("Open book", "Abrir libro", "Abrir livro"));
+        drawBinding(col1, y0 + 78, "Y", tr("Favorite", "Favorito", "Favorito"));
+        drawBinding(col1, y0 + 118, "L/R", tr("Tabs", "Pestañas", "Abas"));
+        drawBinding(col1, y0 + 158, "ZL", tr("Grid / List", "Cuadrícula / Lista", "Grade / Lista"));
+        drawBinding(col1, y0 + 198, "ZR", tr("Sort", "Ordenar", "Ordenar"));
+        drawBinding(col1, y0 + 238, "X", tr("Settings", "Ajustes", "Ajustes"));
+        drawBinding(col1, y0 + 278, "−", tr("Switch theme", "Cambiar tema", "Trocar tema"));
+        drawBinding(col1, y0 + 318, "+", tr("Exit", "Salir", "Sair"));
 
-        renderer_.drawText("Lector", col2, y0, 19, p.textPrimary, true, TextAlign::Left, true, p.textShadowLight);
-        drawBinding(col2, y0 + 38, "◀▶", "Pasar página");
-        drawBinding(col2, y0 + 78, "▲▼", "Desplazar (vertical)");
-        drawBinding(col2, y0 + 118, "L/R", "Página / Índice y Marc.");
-        drawBinding(col2, y0 + 158, "A/X", "Mostrar barra");
-        drawBinding(col2, y0 + 198, "Y", "Ajustes de lectura");
+        renderer_.drawText(tr("Reader", "Lector", "Leitor"), col2, y0, 19, p.textPrimary, true, TextAlign::Left, true, p.textShadowLight);
+        drawBinding(col2, y0 + 38, "◀▶", tr("Turn page", "Pasar página", "Virar página"));
+        drawBinding(col2, y0 + 78, "▲▼", tr("Scroll (vertical)", "Desplazar (vertical)", "Rolar (vertical)"));
+        drawBinding(col2, y0 + 118, "L/R", tr("Page / Index & Marks", "Página / Índice y Marc.", "Página / Índice e Marc."));
+        drawBinding(col2, y0 + 158, "A/X", tr("Toggle HUD", "Mostrar barra", "Mostrar barra"));
+        drawBinding(col2, y0 + 198, "Y", tr("Reading settings", "Ajustes de lectura", "Ajustes de leitura"));
         drawBinding(col2, y0 + 238, "ZL/ZR", "Zoom");
-        drawBinding(col2, y0 + 278, "L3", "Rotar 90°");
-        drawBinding(col2, y0 + 318, "R3", "Restablecer zoom");
-        drawBinding(col2, y0 + 358, "−", "Marcador rápido");
+        drawBinding(col2, y0 + 278, "L3", tr("Rotate 90°", "Rotar 90°", "Girar 90°"));
+        drawBinding(col2, y0 + 318, "R3", tr("Reset zoom", "Restablecer zoom", "Redefinir zoom"));
+        drawBinding(col2, y0 + 358, "−", tr("Quick bookmark", "Marcador rápido", "Marcador rápido"));
 
         int fy = SETTINGS_PANEL.y + SETTINGS_PANEL.h - 68;
         renderer_.drawDivider(SETTINGS_PANEL.x + 22, fy, SETTINGS_PANEL.w - 44, false);
@@ -693,7 +706,9 @@ void App::renderSettingsTab() {
         std::snprintf(ver, sizeof(ver), "%s v%s   ·   EPUB · PDF · CBZ · CBR · CB7 · CBT · XPS · FB2",
                       APP_NAME, APP_VERSION);
         renderer_.drawText(ver, SETTINGS_PANEL.x + 32, fy + 14, 15, p.textSecondary, true);
-        renderer_.drawText("Carpetas: sdmc:/Books/  ·  /switch/VimosReader/books/  ·  /comics  ·  /manga",
+        renderer_.drawText(tr("Folders: sdmc:/Books/  ·  /switch/VimosReader/books/  ·  /comics  ·  /manga",
+                              "Carpetas: sdmc:/Books/  ·  /switch/VimosReader/books/  ·  /comics  ·  /manga",
+                              "Pastas: sdmc:/Books/  ·  /switch/VimosReader/books/  ·  /comics  ·  /manga"),
                            SETTINGS_PANEL.x + 32, fy + 38, 14, p.textSecondary, false);
         return;
     }
@@ -702,54 +717,66 @@ void App::renderSettingsTab() {
         IconId icon;
         std::string label;
         std::string value;
-        bool isThemeSwatch = false;
+        bool hasSwatch = false;
+        Color swatchTop{};
+        Color swatchBot{};
         bool isAction = false;
     };
     std::vector<SettingRow> rows;
     const auto& s = config_.settings;
     char buf[48];
+    const char* yes = tr("Yes", "Sí", "Sim");
+    const char* no  = tr("No", "No", "Não");
 
     if (settingsCat_ == SettingsCategory::Appearance) {
-        rows.push_back({IconId::Palette, "Tema", aeroThemeName(s.aeroTheme), true, false});
-        rows.push_back({IconId::Image, "Fondo", backgroundStyleName(s.backgroundStyle), false, false});
-        rows.push_back({IconId::Bubble, "Burbujas", s.animateBubbles ? "Sí" : "No", false, false});
+        rows.push_back({IconId::Info, tr("Language", "Idioma", "Idioma"), languageName(s.language)});
+        rows.push_back({IconId::Palette, tr("Theme", "Tema", "Tema"), aeroThemeName(s.aeroTheme), true, p.accentTop, p.accentBottom, false});
+        if (themeSupportsAccent(s.aeroTheme)) {
+            Color ac = getAccentColorValue(s.accentColor);
+            rows.push_back({IconId::Star, tr("Accent color", "Acento de color", "Cor de destaque"), accentColorName(s.accentColor), true, ac, ac, false});
+        }
+        rows.push_back({IconId::Image, tr("Background", "Fondo", "Fundo"), backgroundStyleName(s.backgroundStyle)});
+        rows.push_back({IconId::Bubble, tr("Bubbles", "Burbujas", "Bolhas"), s.animateBubbles ? yes : no});
     } else if (settingsCat_ == SettingsCategory::Library) {
         rows.push_back({s.viewMode == LibraryViewMode::Grid ? IconId::Grid : IconId::List,
-                        "Vista", s.viewMode == LibraryViewMode::Grid ? "Cuadrícula" : "Lista", false, false});
-        rows.push_back({IconId::Sort, "Orden", sortModeName(s.sortMode), false, false});
-        rows.push_back({IconId::Clock, "Recordar pestaña", s.rememberLastTab ? "Sí" : "No", false, false});
-        rows.push_back({IconId::Book, "Abrir último libro", s.autoOpenLastBook ? "Sí" : "No", false, false});
-        rows.push_back({IconId::Refresh, "Escanear librería", "Ejecutar", false, true});
-        rows.push_back({IconId::Trash, "Caché de portadas", "Limpiar", false, true});
+                        tr("View", "Vista", "Visualização"),
+                        s.viewMode == LibraryViewMode::Grid ? tr("Grid", "Cuadrícula", "Grade") : tr("List", "Lista", "Lista")});
+        rows.push_back({IconId::Sort, tr("Sort", "Orden", "Ordenar"), sortModeName(s.sortMode)});
+        rows.push_back({IconId::Clock, tr("Remember tab", "Recordar pestaña", "Lembrar aba"), s.rememberLastTab ? yes : no});
+        rows.push_back({IconId::Book, tr("Auto-open last book", "Abrir último libro", "Abrir último livro"), s.autoOpenLastBook ? yes : no});
+        rows.push_back({IconId::Refresh, tr("Scan library", "Escanear librería", "Escanear biblioteca"), tr("Run", "Ejecutar", "Executar"), false, {}, {}, true});
+        rows.push_back({IconId::Trash, tr("Cover cache", "Caché de portadas", "Cache de capas"), tr("Clear", "Limpiar", "Limpar"), false, {}, {}, true});
     } else if (settingsCat_ == SettingsCategory::Reading) {
         rows.push_back({s.defaultPageLayout == PageLayout::Vertical ? IconId::ScrollVertical : IconId::SinglePage,
-                        "Vista inicial", pageLayoutName(s.defaultPageLayout), false, false});
-        rows.push_back({IconId::Rotate, "Orientación inicial", rotationLabel(s.defaultRotation), false, false});
-        rows.push_back({IconId::Palette, "Tema de lectura", readingThemeName(s.defaultReadingTheme), false, false});
-        rows.push_back({IconId::Image, "Ajuste de página", fitModeName(s.defaultFitMode), false, false});
+                        tr("Default view", "Vista inicial", "Modo inicial"), pageLayoutName(s.defaultPageLayout)});
+        rows.push_back({IconId::Rotate, tr("Default orientation", "Orientación inicial", "Orientação inicial"), rotationLabel(s.defaultRotation)});
+        rows.push_back({IconId::Palette, tr("Reading theme", "Tema de lectura", "Tema de leitura"), readingThemeName(s.defaultReadingTheme)});
+        rows.push_back({IconId::Image, tr("Page fit", "Ajuste de página", "Ajuste de página"), fitModeName(s.defaultFitMode)});
         std::snprintf(buf, sizeof(buf), "%d%%", s.dimmerPercent);
-        rows.push_back({IconId::Clock, "Atenuador", buf, false, false});
+        rows.push_back({IconId::Clock, tr("Dimmer", "Atenuador", "Escurecer"), buf});
         std::snprintf(buf, sizeof(buf), "%d%%", s.warmthPercent);
-        rows.push_back({IconId::Palette, "Luz cálida", buf, false, false});
+        rows.push_back({IconId::Palette, tr("Warm light", "Luz cálida", "Luz quente"), buf});
         std::snprintf(buf, sizeof(buf), "%d px/s", s.verticalScrollSpeed);
-        rows.push_back({IconId::ScrollVertical, "Vel. vertical", buf, false, false});
+        rows.push_back({IconId::ScrollVertical, tr("Vertical speed", "Vel. vertical", "Vel. vertical"), buf});
         std::snprintf(buf, sizeof(buf), "%d px", s.verticalPageGap);
-        rows.push_back({IconId::Grid, "Separación págs.", buf, false, false});
-        rows.push_back({IconId::Star, "Mantener encendida", s.keepAwake ? "Sí" : "No", false, false});
-        rows.push_back({IconId::Comic, "Manga en cómics", s.defaultMangaForComics ? "Sí" : "No", false, false});
-        rows.push_back({IconId::Sort, "Invertir L / R", s.invertLR ? "Sí" : "No", false, false});
-        rows.push_back({IconId::Rotate, "Invertir vertical", s.invertVerticalControls ? "Sí" : "No", false, false});
-        rows.push_back({IconId::Sliders, "Zonas táctiles", s.touchZonesEnabled ? "Sí" : "No", false, false});
-        rows.push_back({IconId::Info, "Barra mini", s.showStatusBarInReader ? "Sí" : "No", false, false});
+        rows.push_back({IconId::Grid, tr("Page gap", "Separación págs.", "Espaço págs."), buf});
+        rows.push_back({IconId::Star, tr("Keep screen awake", "Mantener encendida", "Manter tela ligada"), s.keepAwake ? yes : no});
+        rows.push_back({IconId::Comic, tr("Manga in comics", "Manga en cómics", "Mangá em HQs"), s.defaultMangaForComics ? yes : no});
+        rows.push_back({IconId::Sort, tr("Invert L / R", "Invertir L / R", "Inverter L / R"), s.invertLR ? yes : no});
+        rows.push_back({IconId::Rotate, tr("Invert vertical", "Invertir vertical", "Inverter vertical"), s.invertVerticalControls ? yes : no});
+        rows.push_back({IconId::Sliders, tr("Touch zones", "Zonas táctiles", "Zonas de toque"), s.touchZonesEnabled ? yes : no});
+        rows.push_back({IconId::Info, tr("Mini bar", "Barra mini", "Barra mini"), s.showStatusBarInReader ? yes : no});
     } else if (settingsCat_ == SettingsCategory::Epub) {
-        std::string fontLabel = s.epubFontFile.empty() ? "Sistema" : renderer_.truncateText(s.epubFontFile, 280, 17, true);
-        rows.push_back({IconId::SinglePage, "Fuente", fontLabel, false, false});
+        std::string fontLabel = s.epubFontFile.empty()
+            ? tr("System", "Sistema", "Sistema")
+            : renderer_.truncateText(s.epubFontFile, 280, 17, true);
+        rows.push_back({IconId::SinglePage, tr("Font", "Fuente", "Fonte"), fontLabel});
         std::snprintf(buf, sizeof(buf), "%.0f pt", s.defaultEpubFontSize);
-        rows.push_back({IconId::Book, "Tamaño de letra", buf, false, false});
+        rows.push_back({IconId::Book, tr("Font size", "Tamaño de letra", "Tamanho da fonte"), buf});
         std::snprintf(buf, sizeof(buf), "%d px", s.defaultEpubMargin);
-        rows.push_back({IconId::Grid, "Márgenes", buf, false, false});
+        rows.push_back({IconId::Grid, tr("Margins", "Márgenes", "Margens"), buf});
         std::snprintf(buf, sizeof(buf), "%.2f", s.defaultEpubLineHeight);
-        rows.push_back({IconId::List, "Interlineado", buf, false, false});
+        rows.push_back({IconId::List, tr("Line height", "Interlineado", "Entrelinhas"), buf});
     }
 
     const int rowY0 = SETTINGS_PANEL.y + 68;
@@ -777,9 +804,8 @@ void App::renderSettingsTab() {
         renderer_.drawTextCenteredY(rows[idx].label, rr.x + 44, rcy, 17, lc, sel);
 
         int valRight = rr.x + rr.w - 18;
-        if (rows[idx].isThemeSwatch) {
-            const AeroPalette& tp = getAeroPalette(s.aeroTheme);
-            renderer_.drawColorSwatch(valRight - 10, rcy, 10, tp.accentTop, tp.accentBottom);
+        if (rows[idx].hasSwatch) {
+            renderer_.drawColorSwatch(valRight - 10, rcy, 10, rows[idx].swatchTop, rows[idx].swatchBot);
             valRight -= 30;
         }
         renderer_.drawTextCenteredY(rows[idx].value, valRight, rcy, 17, vc, true, TextAlign::Right);
@@ -801,17 +827,23 @@ void App::renderSettingsTab() {
     int noteY = SETTINGS_PANEL.y + SETTINGS_PANEL.h - 24;
     if (settingsCat_ == SettingsCategory::Appearance && s.backgroundStyle == BackgroundStyle::Custom) {
         const char* msg = renderer_.hasCustomWallpaper()
-            ? "Fondo personalizado cargado desde sdmc:/switch/VimosReader/"
-            : "Coloca wallpaper.jpg o wallpaper.png en sdmc:/switch/VimosReader/";
+            ? tr("Custom wallpaper loaded from sdmc:/switch/VimosReader/",
+                 "Fondo personalizado cargado desde sdmc:/switch/VimosReader/",
+                 "Papel de parede carregado de sdmc:/switch/VimosReader/")
+            : tr("Place wallpaper.jpg or wallpaper.png in sdmc:/switch/VimosReader/",
+                 "Coloca wallpaper.jpg o wallpaper.png en sdmc:/switch/VimosReader/",
+                 "Coloque wallpaper.jpg ou wallpaper.png em sdmc:/switch/VimosReader/");
         renderer_.drawTextCenteredY(msg, SETTINGS_PANEL.x + 30, noteY, 14, p.textSecondary, false);
     } else if (settingsCat_ == SettingsCategory::Library) {
-        char info[96];
-        std::snprintf(info, sizeof(info), "%d archivos indexados   ·   sdmc:/Books/", library_.totalScanned());
+        char info[128];
+        std::snprintf(info, sizeof(info), "%d %s   ·   sdmc:/Books/",
+                      library_.totalScanned(), tr("indexed files", "archivos indexados", "arquivos indexados"));
         renderer_.drawTextCenteredY(info, SETTINGS_PANEL.x + 30, noteY, 14, p.textSecondary, false);
     } else if (settingsCat_ == SettingsCategory::Epub) {
-        char info[128];
-        std::snprintf(info, sizeof(info), "%d fuente(s) en sdmc:/switch/VimosReader/fonts/ (.ttf / .otf)",
-                      static_cast<int>(fontFiles_.size()));
+        char info[144];
+        std::snprintf(info, sizeof(info), "%d %s sdmc:/switch/VimosReader/fonts/ (.ttf / .otf)",
+                      static_cast<int>(fontFiles_.size()),
+                      tr("font(s) in", "fuente(s) en", "fonte(s) em"));
         renderer_.drawTextCenteredY(info, SETTINGS_PANEL.x + 30, noteY, 14, p.textSecondary, false);
     }
 }
@@ -822,25 +854,24 @@ void App::renderFooter(bool isSettings) {
     renderer_.drawGlassPanel(bar, 18, false, true, 0.9f);
 
     struct Hint { const char* key; const char* text; };
-    static constexpr Hint kSettingsHints[] = {
-        {"ZL/ZR", "Sección"},
-        {"◀▶", "Cambiar"},
-        {"A", "Aplicar"},
-        {"L/R", "Pestañas"},
-        {"B", "Volver"},
+    Hint settingsHints[5] = {
+        {"ZL/ZR", tr("Section", "Sección", "Seção")},
+        {"◀▶", tr("Change", "Cambiar", "Alterar")},
+        {"A", tr("Apply", "Aplicar", "Aplicar")},
+        {"L/R", tr("Tabs", "Pestañas", "Abas")},
+        {"B", tr("Back", "Volver", "Voltar")},
     };
-    static constexpr Hint kLibraryHints[] = {
-        {"A", "Abrir"},
+    Hint libraryHints[7] = {
+        {"A", tr("Open", "Abrir", "Abrir")},
         {"Y", "Fav"},
-        {"X", "Ajustes"},
-        {"L/R", "Pestañas"},
-        {"ZL", "Vista"},
-        {"ZR", "Orden"},
-        {"+", "Salir"},
+        {"X", tr("Settings", "Ajustes", "Ajustes")},
+        {"L/R", tr("Tabs", "Pestañas", "Abas")},
+        {"ZL", tr("View", "Vista", "Modo")},
+        {"ZR", tr("Sort", "Orden", "Ordenar")},
+        {"+", tr("Exit", "Salir", "Sair")},
     };
-    const Hint* hints = isSettings ? kSettingsHints : kLibraryHints;
-    const size_t hintCount = isSettings ? (sizeof(kSettingsHints) / sizeof(Hint))
-                                        : (sizeof(kLibraryHints) / sizeof(Hint));
+    const Hint* hints = isSettings ? settingsHints : libraryHints;
+    const size_t hintCount = isSettings ? 5u : 7u;
 
     int totalW = 0;
     const int itemGap = 24;
@@ -910,7 +941,7 @@ void App::renderLibrary() {
         Rect warn{ cntPill.x + cntPill.w + 14, SUB_CY - 13, 178, 26 };
         renderer_.drawGlossyBox(warn, 13, {222, 142, 18, 235}, {176, 98, 4, 240}, {255, 236, 190, 220}, 0.8f, false);
         renderer_.drawIcon(IconId::Alert, warn.x + 16, SUB_CY, 14, {255, 255, 255, 255});
-        renderer_.drawTextCenteredY("Álbum (mantén R)", warn.x + 29, SUB_CY, 13, {255, 255, 255, 255}, true);
+        renderer_.drawTextCenteredY(tr("Album (hold R)", "Álbum (mantén R)", "Álbum (segure R)"), warn.x + 29, SUB_CY, 13, {255, 255, 255, 255}, true);
     }
 
     renderer_.drawIconPillButton(BTN_SORT, IconId::Sort, sortModeShortName(config_.settings.sortMode), false, false, 15, false);
@@ -924,12 +955,17 @@ void App::renderLibrary() {
         Rect card{ LOGICAL_W / 2 - 230, 248, 460, 274 };
         renderer_.drawGlassPanel(card, 26, false, true, 0.95f);
         renderer_.drawIcon(IconId::Book, LOGICAL_W / 2, card.y + 68, 56, accentIc);
-        std::string heading = (activeTab_ == LibraryTab::All) ? "Sin libros" : "Sección vacía";
+        std::string heading = (activeTab_ == LibraryTab::All)
+            ? tr("No books", "Sin libros", "Sem livros")
+            : tr("Empty section", "Sección vacía", "Seção vazia");
         renderer_.drawText(heading, LOGICAL_W / 2, card.y + 110, 26, p.textPrimary, true,
                            TextAlign::Center, true, p.textShadowLight);
-        std::string hint = (activeTab_ == LibraryTab::All) ? "sdmc:/Books/" : "Cambia con L / R";
+        std::string hint = (activeTab_ == LibraryTab::All)
+            ? "sdmc:/Books/"
+            : tr("Switch with L / R", "Cambia con L / R", "Troque com L / R");
         renderer_.drawText(hint, LOGICAL_W / 2, card.y + 150, 17, p.textSecondary, true, TextAlign::Center);
-        renderer_.drawIconPillButton({ LOGICAL_W / 2 - 110, 444, 220, 46 }, IconId::Refresh, "Escanear", true, false, 18, false, "A");
+        renderer_.drawIconPillButton({ LOGICAL_W / 2 - 110, 444, 220, 46 }, IconId::Refresh,
+                                     tr("Scan", "Escanear", "Escanear"), true, false, 18, false, "A");
     } else {
         renderer_.setClip(&CONTENT_AREA);
         if (config_.settings.viewMode == LibraryViewMode::Grid) {
@@ -989,7 +1025,7 @@ void App::renderLibrary() {
                     std::snprintf(sub, sizeof(sub), "%d/%d · %d%%",
                                   st->page + 1, totalPg, static_cast<int>(frac * 100.0f + 0.5f));
                 } else if (totalPg > 0) {
-                    std::snprintf(sub, sizeof(sub), "%d pág.", totalPg);
+                    std::snprintf(sub, sizeof(sub), "%d %s", totalPg, tr("pg.", "pág.", "pág."));
                 } else {
                     std::snprintf(sub, sizeof(sub), "%s", b.folder.empty() ? formatLabel(b.format) : b.folder.c_str());
                 }

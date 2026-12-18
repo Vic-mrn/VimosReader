@@ -44,7 +44,9 @@ bool MuPdfDocument::open(const std::string& path, bool lowMemoryMode) {
     size_t storeSize = lowMemoryMode ? (40u * 1024u * 1024u) : (96u * 1024u * 1024u);
     ctx_ = fz_new_context(nullptr, nullptr, storeSize);
     if (!ctx_) {
-        lastError_ = "No se pudo inicializar el motor MuPDF.";
+        lastError_ = tr("Failed to initialize MuPDF engine.",
+                        "No se pudo inicializar el motor MuPDF.",
+                        "Não foi possível iniciar o motor MuPDF.");
         return false;
     }
 
@@ -73,7 +75,9 @@ bool MuPdfDocument::open(const std::string& path, bool lowMemoryMode) {
     }
 
     if (!ok) {
-        lastError_ = "No se pudo abrir el documento (archivo dañado o protegido).";
+        lastError_ = tr("Could not open document (corrupted or protected).",
+                        "No se pudo abrir el documento (archivo dañado o protegido).",
+                        "Não foi possível abrir o documento (corrompido ou protegido).");
         close();
         return false;
     }

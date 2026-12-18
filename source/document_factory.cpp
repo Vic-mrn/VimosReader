@@ -111,7 +111,9 @@ void applyReadingThemeFilter(RenderedPage& page, ReadingTheme theme) {
 std::unique_ptr<IDocument> openDocument(const std::string& path, bool lowMemoryMode, std::string& outError) {
     BookFormat fmt = detectBookFormat(path);
     if (fmt == BookFormat::Unknown) {
-        outError = "Formato de archivo no compatible.";
+        outError = tr("Unsupported file format.",
+                      "Formato de archivo no compatible.",
+                      "Formato de arquivo não compatível.");
         return nullptr;
     }
 

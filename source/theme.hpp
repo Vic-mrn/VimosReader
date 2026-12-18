@@ -51,6 +51,7 @@ struct AeroPalette {
     Color bubbleTint;
     Color divider;
     bool isDark = false;
+    bool isFlat = false;
     float glossScale = 1.0f;
     bool isLiquidGlass = false;
 };
@@ -64,6 +65,8 @@ struct ReadingPalette {
 };
 
 const AeroPalette& getAeroPalette(AeroThemeId id);
+Color getAccentColorValue(AccentColor accent);
+AeroPalette makeAeroPalette(AeroThemeId id, AccentColor accent);
 ReadingPalette getReadingPalette(ReadingTheme theme);
 Color getFormatBadgeColor(BookFormat format);
 

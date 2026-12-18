@@ -147,6 +147,7 @@ bool AeroRenderer::init() {
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
     SDL_RenderSetLogicalSize(renderer_, LOGICAL_W, LOGICAL_H);
 
+    activePalette_ = makeAeroPalette(themeId_, accentColor_);
     fonts_.init();
     initBubbles();
     buildBubbleTexture();
@@ -194,7 +195,17 @@ void AeroRenderer::clearCaches() {
 void AeroRenderer::setTheme(AeroThemeId theme) {
     if (theme == themeId_) return;
     themeId_ = theme;
+    activePalette_ = makeAeroPalette(themeId_, accentColor_);
     rebuildWallpaper();
+}
+
+void AeroRenderer::setAccentColor(AccentColor accent) {
+    if (accent == accentColor_) return;
+    accentColor_ = accent;
+    activePalette_ = makeAeroPalette(themeId_, accentColor_);
+    if (themeSupportsAccent(themeId_)) {
+        rebuildWallpaper();
+    }
 }
 
 void AeroRenderer::setBackgroundStyle(BackgroundStyle style) {
@@ -433,6 +444,8 @@ void AeroRenderer::rebuildWallpaper() {
                     blendOver(r, g, b, wc, fill);
                     blendOver(r, g, b, {255, 255, 255, 255}, rim);
                 }
+            } else if (p.isFlat) {
+                r = p.bgTop.r; g = p.bgTop.g; b = p.bgTop.b;
             } else if (p.isLiquidGlass) {
                 // Soft iridescent Apple Liquid Glass ambient mesh
                 Color base = lerpColor(p.bgTop, p.bgBottom, ny);
@@ -693,16 +706,15 @@ SDL_Texture* AeroRenderer::getGlossyBoxTex(int w, int h, int radius, Color top, 
                     cg = cg * (1.0f - s) + 255.0f * s;
                     cb = cb * (1.0f - s) + 255.0f * s;
                 }
-            }
-
-            // Crisp bright inner rim highlight
-            float innerRim = smoothstep(-2.4f, -1.2f, dist) * smoothstep(-0.3f, -1.1f, dist);
-            if (innerRim > 0.01f) {
-                float rimA = innerRim * (ny < 0.5f ? 0.55f : 0.22f);
-                cr = cr * (1.0f - rimA) + 255.0f * rimA;
-                cg = cg * (1.0f - rimA) + 255.0f * rimA;
-                cb = cb * (1.0f - rimA) + 255.0f * rimA;
-                ca = std::min(1.0f, ca + rimA * 0.25f);
+                // Crisp bright inner rim highlight (only for glossy Aero/Liquid Glass styles)
+                float innerRim = smoothstep(-2.4f, -1.2f, dist) * smoothstep(-0.3f, -1.1f, dist);
+                if (innerRim > 0.01f) {
+                    float rimA = innerRim * (ny < 0.5f ? 0.55f : 0.22f) * std::min(1.0f, gloss);
+                    cr = cr * (1.0f - rimA) + 255.0f * rimA;
+                    cg = cg * (1.0f - rimA) + 255.0f * rimA;
+                    cb = cb * (1.0f - rimA) + 255.0f * rimA;
+                    ca = std::min(1.0f, ca + rimA * 0.25f);
+                }
             }
 
             // Outer border
@@ -760,8 +772,8 @@ void AeroRenderer::drawGlassPanel(Rect r, int radius, bool dark, bool frosted, f
         SDL_RenderCopy(renderer_, shTex, nullptr, &sd);
     }
 
-    // Subtle frosted blur backing inside inner rect
-    if (frosted && bgBlurTex_ && r.w > radius * 2 + 4 && r.h > radius * 2 + 4) {
+    // Subtle frosted blur backing inside inner rect (skip on solid flat themes)
+    if (frosted && !p.isFlat && bgBlurTex_ && r.w > radius * 2 + 4 && r.h > radius * 2 + 4) {
         int inset = std::max(3, radius / 3);
         int fx = std::clamp(r.x + inset, 0, LOGICAL_W - 1);
         int fy = std::clamp(r.y + inset, 0, LOGICAL_H - 1);
@@ -819,8 +831,8 @@ void AeroRenderer::drawPillButton(Rect r, const std::string& label, bool focused
         drawTextCenteredY(label, r.x + r.w / 2, cy, fontSize,
                           p.textOnAccent, true, TextAlign::Center, true, {0, 42, 84, 180});
     } else if (active) {
-        Color at = lerpColor(p.accentTop, p.pillTop, 0.18f);
-        Color ab = lerpColor(p.accentBottom, p.pillBottom, 0.18f);
+        Color at = p.isFlat ? p.accentTop : lerpColor(p.accentTop, p.pillTop, 0.18f);
+        Color ab = p.isFlat ? p.accentBottom : lerpColor(p.accentBottom, p.pillBottom, 0.18f);
         drawGlossyBox(r, rad, at, ab, p.accentBorder, 0.95f, true, 2);
         drawTextCenteredY(label, r.x + r.w / 2, cy, fontSize,
                           p.textOnAccent, true, TextAlign::Center, true, {0, 42, 84, 160});
@@ -1105,10 +1117,18 @@ int AeroRenderer::drawButtonGlyph(int leftX, int centerY, const char* label, boo
     int w = (len <= 1) ? 24 : std::max(28, tw + 14);
     Rect r{ leftX, centerY - h / 2, w, h };
 
-    Color top = useDark ? Color{56, 118, 172, 235} : Color{250, 254, 255, 245};
-    Color bot = useDark ? Color{22, 64, 108, 240} : Color{186, 224, 246, 235};
-    Color brd = useDark ? Color{155, 232, 255, 230} : p.accentBottom;
-    Color tc = useDark ? Color{255, 255, 255, 255} : p.textPrimary;
+    Color top, bot, brd, tc;
+    if (p.isFlat && !dark) {
+        top = p.pillTop;
+        bot = p.pillBottom;
+        brd = p.pillBorder;
+        tc = p.textPrimary;
+    } else {
+        top = useDark ? Color{56, 118, 172, 235} : Color{250, 254, 255, 245};
+        bot = useDark ? Color{22, 64, 108, 240} : Color{186, 224, 246, 235};
+        brd = useDark ? Color{155, 232, 255, 230} : p.accentBottom;
+        tc = useDark ? Color{255, 255, 255, 255} : p.textPrimary;
+    }
 
     drawGlossyBox(r, h / 2, top, bot, brd, 0.85f, false);
     drawTextCenteredY(label, r.x + r.w / 2, centerY, fs, tc, true, TextAlign::Center);
@@ -1125,8 +1145,8 @@ void AeroRenderer::drawIconButton(Rect r, IconId icon, bool focused, bool active
         drawGlossyBox(r, rad, p.accentTop, p.accentBottom, p.accentBorder, 1.0f, true, 3);
         ic = p.textOnAccent;
     } else if (active) {
-        Color at = lerpColor(p.accentTop, p.pillTop, 0.18f);
-        Color ab = lerpColor(p.accentBottom, p.pillBottom, 0.18f);
+        Color at = p.isFlat ? p.accentTop : lerpColor(p.accentTop, p.pillTop, 0.18f);
+        Color ab = p.isFlat ? p.accentBottom : lerpColor(p.accentBottom, p.pillBottom, 0.18f);
         drawGlossyBox(r, rad, at, ab, p.accentBorder, 0.95f, true, 2);
         ic = p.textOnAccent;
     } else if (dark) {
@@ -1153,8 +1173,8 @@ void AeroRenderer::drawIconPillButton(Rect r, IconId icon, const std::string& la
         tc = p.textOnAccent;
         sc = {0, 42, 84, 180};
     } else if (active) {
-        Color at = lerpColor(p.accentTop, p.pillTop, 0.18f);
-        Color ab = lerpColor(p.accentBottom, p.pillBottom, 0.18f);
+        Color at = p.isFlat ? p.accentTop : lerpColor(p.accentTop, p.pillTop, 0.18f);
+        Color ab = p.isFlat ? p.accentBottom : lerpColor(p.accentBottom, p.pillBottom, 0.18f);
         drawGlossyBox(r, rad, at, ab, p.accentBorder, 0.95f, true, 2);
         tc = p.textOnAccent;
         sc = {0, 42, 84, 160};

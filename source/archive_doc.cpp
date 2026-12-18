@@ -76,7 +76,9 @@ bool ArchiveDocument::open(const std::string& path, bool lowMemoryMode) {
     lastError_.clear();
 
     if (!resetStream()) {
-        lastError_ = "No se pudo abrir el archivo comprimido (CBZ/CBR).";
+        lastError_ = tr("Could not open archive (CBZ/CBR).",
+                        "No se pudo abrir el archivo comprimido (CBZ/CBR).",
+                        "Não foi possível abrir o arquivo compactado (CBZ/CBR).");
         return false;
     }
 
@@ -98,7 +100,9 @@ bool ArchiveDocument::open(const std::string& path, bool lowMemoryMode) {
     closeStream();
 
     if (pages_.empty()) {
-        lastError_ = "El archivo comprimido no contiene imágenes compatibles.";
+        lastError_ = tr("Archive contains no supported images.",
+                        "El archivo comprimido no contiene imágenes compatibles.",
+                        "O arquivo compactado não contém imagens compatíveis.");
         return false;
     }
 

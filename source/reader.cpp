@@ -66,7 +66,7 @@ static void rotateRenderedPage(RenderedPage& rp, int deg) {
 
 static constexpr int TOP_BAR_H = 74;
 static constexpr int BOT_BAR_H = 118;
-static constexpr Rect SCRUB_RECT = { 120, LOGICAL_H - 96, LOGICAL_W - 240, 22 };
+static constexpr Rect SCRUB_RECT = { 104, LOGICAL_H - 96, LOGICAL_W - 260, 22 };
 
 static constexpr Rect HUD_BTN_TOC    = { 32, LOGICAL_H - 58, 168, 40 };
 static constexpr Rect HUD_BTN_BM     = { 212, LOGICAL_H - 58, 176, 40 };
@@ -275,7 +275,7 @@ void ReaderScreen::rotateNext() {
     }
     stateDirty_ = true;
     char buf[48];
-    std::snprintf(buf, sizeof(buf), "Rotación: %d°", state_.rotation);
+    std::snprintf(buf, sizeof(buf), "%s: %d°", tr("Rotation", "Rotación", "Rotação"), state_.rotation);
     setToast(buf);
 }
 
@@ -291,14 +291,14 @@ void ReaderScreen::toggleBookmarkHere() {
         if (it->page == state_.page) {
             state_.bookmarks.erase(it);
             stateDirty_ = true;
-            setToast("Marcador eliminado");
+            setToast(tr("Bookmark removed", "Marcador eliminado", "Marcador removido"));
             return;
         }
     }
     Bookmark bm;
     bm.page = state_.page;
     char buf[64];
-    std::snprintf(buf, sizeof(buf), "Página %d", state_.page + 1);
+    std::snprintf(buf, sizeof(buf), "%s %d", tr("Page", "Página", "Página"), state_.page + 1);
     bm.label = buf;
     bm.createdAt = ConfigStore::currentTimestamp();
     state_.bookmarks.push_back(std::move(bm));
@@ -306,7 +306,7 @@ void ReaderScreen::toggleBookmarkHere() {
         return a.page < b.page;
     });
     stateDirty_ = true;
-    setToast("Marcador guardado");
+    setToast(tr("Bookmark saved", "Marcador guardado", "Marcador salvo"));
 }
 
 int ReaderScreen::computeZoomBucket() const {
@@ -474,7 +474,7 @@ void ReaderScreen::cyclePageLayout() {
         needPreload_ = true;
     }
     stateDirty_ = true;
-    setToast(std::string("Vista: ") + pageLayoutName(state_.layout));
+    setToast(std::string(tr("View: ", "Vista: ", "Modo: ")) + pageLayoutName(state_.layout));
 }
 
 void ReaderScreen::computeFittedRect(int texW, int texH, int& outW, int& outH) const {
@@ -607,7 +607,8 @@ ReaderAction ReaderScreen::handleSettingsInput(const InputState& in, ConfigStore
             action = ReaderAction::ThemeChanged;
         } else if (idx == base + 2) {
             state_.favorite = !state_.favorite;
-            setToast(state_.favorite ? "Añadido a favoritos" : "Quitado de favoritos");
+            setToast(state_.favorite ? tr("Added to favorites", "Añadido a favoritos", "Adicionado aos favoritos")
+                                     : tr("Removed from favorites", "Quitado de favoritos", "Removido dos favoritos"));
         } else if (idx == base + 3) {
             toggleBookmarkHere();
         }
@@ -686,7 +687,7 @@ void ReaderScreen::handleBookmarksInput(const InputState& in, ConfigStore& confi
         stateDirty_ = true;
         syncStateToConfig(config);
         config.save();
-        setToast("Marcador eliminado");
+        setToast(tr("Bookmark removed", "Marcador eliminado", "Marcador removido"));
     }
 
     if (in.tapped) {
@@ -764,7 +765,7 @@ ReaderAction ReaderScreen::update(float dt, const InputState& in, ConfigStore& c
     }
     if (in.isDown(Button::StickR)) {
         resetView();
-        setToast("Zoom restablecido");
+        setToast(tr("Zoom reset", "Zoom restablecido", "Zoom redefinido"));
     }
 
     // Zoom with ZL/ZR and pinch
@@ -1056,7 +1057,10 @@ void ReaderScreen::render(AeroRenderer& renderer, const AppSettings& settings, c
                 pageOffsetToScreen(panX_, panY_, sx, sy);
                 drawPageRotated(p, LOGICAL_W / 2 + sx, LOGICAL_H / 2 + sy, dw, dh);
             } else {
-                renderer.drawText("No se pudo renderizar esta página.", LOGICAL_W / 2, LOGICAL_H / 2 - 14,
+                renderer.drawText(tr("Could not render this page.",
+                                     "No se pudo renderizar esta página.",
+                                     "Não foi possível renderizar esta página."),
+                                  LOGICAL_W / 2, LOGICAL_H / 2 - 14,
                                   24, {220, 80, 80, 255}, true, TextAlign::Center);
             }
         }
@@ -1112,8 +1116,8 @@ void ReaderScreen::renderHud(AeroRenderer& renderer, const SystemInfo& sys) {
         renderer.drawBadge(badgeX, 29, "VERTICAL", {0, 168, 132, 255}, 13);
         badgeX += 96;
     } else if (state_.layout == PageLayout::Double) {
-        renderer.drawBadge(badgeX, 29, "DOBLE", {64, 132, 218, 255}, 13);
-        badgeX += 76;
+        renderer.drawBadge(badgeX, 29, tr("DOUBLE", "DOBLE", "DUPLA"), {64, 132, 218, 255}, 13);
+        badgeX += 80;
     }
     if (state_.rotation != 0) {
         char rb[16];
@@ -1143,63 +1147,67 @@ void ReaderScreen::renderHud(AeroRenderer& renderer, const SystemInfo& sys) {
 
     char leftPg[32], rightPg[32];
     std::snprintf(leftPg, sizeof(leftPg), "%d", state_.page + 1);
-    std::snprintf(rightPg, sizeof(rightPg), "%d  ·  %d%%", state_.totalPages, static_cast<int>(frac * 100.0f + 0.5f));
-    renderer.drawText(leftPg, SCRUB_RECT.x - 16, SCRUB_RECT.y - 1, 18, {240, 252, 255, 255}, true, TextAlign::Right);
-    renderer.drawText(rightPg, SCRUB_RECT.x + SCRUB_RECT.w + 16, SCRUB_RECT.y - 1, 18, {240, 252, 255, 255}, true, TextAlign::Left);
+    std::snprintf(rightPg, sizeof(rightPg), "%d · %d%%", state_.totalPages, static_cast<int>(frac * 100.0f + 0.5f));
+    int scrubCY = SCRUB_RECT.y + SCRUB_RECT.h / 2;
+    renderer.drawTextCenteredY(leftPg, SCRUB_RECT.x - 14, scrubCY, 17, {240, 252, 255, 255}, true, TextAlign::Right);
+    renderer.drawTextCenteredY(rightPg, SCRUB_RECT.x + SCRUB_RECT.w + 14, scrubCY, 17, {240, 252, 255, 255}, true, TextAlign::Left);
 
     IconId layIcon = (state_.layout == PageLayout::Vertical) ? IconId::ScrollVertical
                    : (state_.layout == PageLayout::Double ? IconId::DoublePage : IconId::SinglePage);
     char rotBuf[16];
     std::snprintf(rotBuf, sizeof(rotBuf), "%d°", state_.rotation);
 
-    renderer.drawIconPillButton(HUD_BTN_TOC, IconId::List, "Índice", drawer_ == ReaderDrawer::Toc, false, 16, true, "L");
-    renderer.drawIconPillButton(HUD_BTN_BM, IconId::Bookmark, "Marc.", drawer_ == ReaderDrawer::Bookmarks, false, 16, true, "R");
+    renderer.drawIconPillButton(HUD_BTN_TOC, IconId::List, tr("Index", "Índice", "Índice"), drawer_ == ReaderDrawer::Toc, false, 16, true, "L");
+    renderer.drawIconPillButton(HUD_BTN_BM, IconId::Bookmark, tr("Marks", "Marc.", "Marc."), drawer_ == ReaderDrawer::Bookmarks, false, 16, true, "R");
     renderer.drawIconPillButton(HUD_BTN_LAYOUT, layIcon, pageLayoutName(state_.layout), false, state_.layout == PageLayout::Vertical, 16, true);
     renderer.drawIconPillButton(HUD_BTN_ROT, IconId::Rotate, rotBuf, false, state_.rotation != 0, 16, true, "L3");
-    renderer.drawIconPillButton(HUD_BTN_SET, IconId::Sliders, "Ajustes", drawer_ == ReaderDrawer::Settings, false, 16, true, "Y");
-    renderer.drawIconPillButton(HUD_BTN_CLOSE, IconId::Close, "Salir", false, false, 16, true, "B");
+    renderer.drawIconPillButton(HUD_BTN_SET, IconId::Sliders, tr("Settings", "Ajustes", "Ajustes"), drawer_ == ReaderDrawer::Settings, false, 16, true, "Y");
+    renderer.drawIconPillButton(HUD_BTN_CLOSE, IconId::Close, tr("Exit", "Salir", "Sair"), false, false, 16, true, "B");
 }
 
 void ReaderScreen::renderSettingsDrawer(AeroRenderer& renderer, const AppSettings& settings) {
     Rect panel{ 750, 86, 510, 560 };
     renderer.drawGlassPanel(panel, 22, true, false, 0.85f);
     renderer.drawIcon(IconId::Sliders, panel.x + 36, panel.y + 31, 22, {255, 255, 255, 255});
-    renderer.drawText("Lectura", panel.x + 56, panel.y + 18, 24,
-                      {255, 255, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
+    renderer.drawTextCenteredY(tr("Reading", "Lectura", "Leitura"), panel.x + 56, panel.y + 31, 23,
+                               {255, 255, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
     renderer.drawDivider(panel.x + 20, panel.y + 54, panel.w - 40, true);
 
     bool reflow = (doc_ && doc_->isReflowable());
     struct DrawerRow { IconId icon; std::string label; std::string value; };
     std::vector<DrawerRow> rows;
     char buf[48];
+    const char* yes = tr("Yes", "Sí", "Sim");
+    const char* no  = tr("No", "No", "Não");
 
-    rows.push_back({IconId::Palette, "Tema", readingThemeName(state_.readingTheme)});
-    rows.push_back({IconId::Image, "Ajuste", fitModeName(state_.fitMode)});
+    rows.push_back({IconId::Palette, tr("Theme", "Tema", "Tema"), readingThemeName(state_.readingTheme)});
+    rows.push_back({IconId::Image, tr("Fit", "Ajuste", "Ajuste"), fitModeName(state_.fitMode)});
     rows.push_back({state_.layout == PageLayout::Vertical ? IconId::ScrollVertical : IconId::SinglePage,
-                    "Vista", pageLayoutName(state_.layout)});
-    rows.push_back({IconId::Comic, "Manga RTL", state_.mangaMode ? "Sí" : "No"});
+                    tr("View", "Vista", "Modo"), pageLayoutName(state_.layout)});
+    rows.push_back({IconId::Comic, "Manga RTL", state_.mangaMode ? yes : no});
     std::snprintf(buf, sizeof(buf), "%d°", state_.rotation);
-    rows.push_back({IconId::Rotate, "Rotación", buf});
+    rows.push_back({IconId::Rotate, tr("Rotation", "Rotación", "Rotação"), buf});
     std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(zoom_ * 100.0f + 0.5f));
     rows.push_back({IconId::Sliders, "Zoom", buf});
     std::snprintf(buf, sizeof(buf), "%d%%", settings.dimmerPercent);
-    rows.push_back({IconId::Clock, "Atenuador", buf});
+    rows.push_back({IconId::Clock, tr("Dimmer", "Atenuador", "Escurecer"), buf});
     std::snprintf(buf, sizeof(buf), "%d%%", settings.warmthPercent);
-    rows.push_back({IconId::Palette, "Luz cálida", buf});
+    rows.push_back({IconId::Palette, tr("Warm light", "Luz cálida", "Luz quente"), buf});
 
     if (reflow) {
         std::snprintf(buf, sizeof(buf), "%.0f pt", state_.epubFontSize);
-        rows.push_back({IconId::Book, "Letra", buf});
+        rows.push_back({IconId::Book, tr("Font size", "Letra", "Fonte"), buf});
         std::snprintf(buf, sizeof(buf), "%d px", state_.epubMargin);
-        rows.push_back({IconId::Grid, "Márgenes", buf});
+        rows.push_back({IconId::Grid, tr("Margins", "Márgenes", "Margens"), buf});
         std::snprintf(buf, sizeof(buf), "%.2f", state_.epubLineHeight);
-        rows.push_back({IconId::List, "Interlineado", buf});
+        rows.push_back({IconId::List, tr("Line height", "Interlineado", "Entrelinhas"), buf});
     }
 
-    rows.push_back({IconId::Info, "Barra mini", settings.showStatusBarInReader ? "Sí" : "No"});
-    rows.push_back({IconId::Palette, "Tema Aero", aeroThemeName(settings.aeroTheme)});
-    rows.push_back({IconId::Star, "Favorito", state_.favorite ? "Sí" : "No"});
-    rows.push_back({IconId::Bookmark, "Marcador", hasBookmarkOnCurrent() ? "Quitar" : "Guardar"});
+    rows.push_back({IconId::Info, tr("Mini bar", "Barra mini", "Barra mini"), settings.showStatusBarInReader ? yes : no});
+    rows.push_back({IconId::Palette, tr("UI Theme", "Tema UI", "Tema UI"), aeroThemeName(settings.aeroTheme)});
+    rows.push_back({IconId::Star, tr("Favorite", "Favorito", "Favorito"), state_.favorite ? yes : no});
+    rows.push_back({IconId::Bookmark, tr("Bookmark", "Marcador", "Marcador"),
+                    hasBookmarkOnCurrent() ? tr("Remove", "Quitar", "Remover") : tr("Save", "Guardar", "Salvar")});
 
     const int visibleRows = 9;
     for (int i = 0; i < visibleRows; ++i) {
@@ -1220,28 +1228,28 @@ void ReaderScreen::renderSettingsDrawer(AeroRenderer& renderer, const AppSetting
                                    true, TextAlign::Right);
     }
 
-    int fx = panel.x + 92;
+    int fx = panel.x + 86;
     int fy = panel.y + panel.h - 20;
     fx += renderer.drawButtonGlyph(fx, fy, "◀▶", true) + 6;
-    renderer.drawText("Cambiar", fx, fy - 9, 14, {210, 240, 255, 230});
+    renderer.drawTextCenteredY(tr("Change", "Cambiar", "Alterar"), fx, fy, 14, {210, 240, 255, 230});
     fx += 78;
     fx += renderer.drawButtonGlyph(fx, fy, "A", true) + 6;
-    renderer.drawText("Alternar", fx, fy - 9, 14, {210, 240, 255, 230});
-    fx += 76;
+    renderer.drawTextCenteredY(tr("Toggle", "Alternar", "Alternar"), fx, fy, 14, {210, 240, 255, 230});
+    fx += 78;
     fx += renderer.drawButtonGlyph(fx, fy, "B", true) + 6;
-    renderer.drawText("Cerrar", fx, fy - 9, 14, {210, 240, 255, 230});
+    renderer.drawTextCenteredY(tr("Close", "Cerrar", "Fechar"), fx, fy, 14, {210, 240, 255, 230});
 }
 
 void ReaderScreen::renderTocDrawer(AeroRenderer& renderer) {
     Rect panel{ 24, 86, 520, 560 };
     renderer.drawGlassPanel(panel, 22, true, false, 0.85f);
     renderer.drawIcon(IconId::List, panel.x + 36, panel.y + 31, 22, {255, 255, 255, 255});
-    renderer.drawText("Índice", panel.x + 56, panel.y + 18, 24,
-                      {255, 255, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
+    renderer.drawTextCenteredY(tr("Index", "Índice", "Índice"), panel.x + 56, panel.y + 31, 23,
+                               {255, 255, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
     renderer.drawDivider(panel.x + 20, panel.y + 54, panel.w - 40, true);
 
     if (toc_.empty()) {
-        renderer.drawText("Sin índice de capítulos",
+        renderer.drawText(tr("No table of contents", "Sin índice de capítulos", "Sem sumário"),
                           panel.x + panel.w / 2, panel.y + 240,
                           19, {210, 238, 252, 220}, false, TextAlign::Center);
         return;
@@ -1266,7 +1274,7 @@ void ReaderScreen::renderTocDrawer(AeroRenderer& renderer) {
         renderer.drawText(pg, rr.x + rr.w - 14, rr.y + 9, 16, {170, 238, 255, 240}, true, TextAlign::Right);
     }
 
-    renderer.drawText("A ir al capítulo   •   B cerrar",
+    renderer.drawText(tr("A go to chapter   •   B close", "A ir al capítulo   •   B cerrar", "A ir ao capítulo   •   B fechar"),
                       panel.x + panel.w / 2, panel.y + panel.h - 28, 15,
                       {195, 236, 255, 220}, false, TextAlign::Center);
 }
@@ -1275,8 +1283,8 @@ void ReaderScreen::renderBookmarksDrawer(AeroRenderer& renderer) {
     Rect panel{ 24, 86, 500, 560 };
     renderer.drawGlassPanel(panel, 22, true, false, 0.85f);
     renderer.drawIcon(IconId::Bookmark, panel.x + 36, panel.y + 31, 22, {255, 255, 255, 255});
-    renderer.drawText("Marcadores", panel.x + 56, panel.y + 18, 24,
-                      {255, 255, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
+    renderer.drawTextCenteredY(tr("Bookmarks", "Marcadores", "Marcadores"), panel.x + 56, panel.y + 31, 23,
+                               {255, 255, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
     renderer.drawDivider(panel.x + 20, panel.y + 54, panel.w - 40, true);
 
     int total = static_cast<int>(state_.bookmarks.size()) + 1;
@@ -1294,20 +1302,20 @@ void ReaderScreen::renderBookmarksDrawer(AeroRenderer& renderer) {
         }
         if (idx == 0) {
             std::string txt = hasBookmarkOnCurrent()
-                ? "− Quitar marcador"
-                : "+ Guardar marcador";
-            renderer.drawText(txt, rr.x + rr.w / 2, rr.y + 9, 17, {255, 255, 255, 255}, true, TextAlign::Center);
+                ? tr("− Remove bookmark", "− Quitar marcador", "− Remover marcador")
+                : tr("+ Add bookmark", "+ Guardar marcador", "+ Salvar marcador");
+            renderer.drawTextCenteredY(txt, rr.x + rr.w / 2, rr.y + rr.h / 2, 17, {255, 255, 255, 255}, true, TextAlign::Center);
         } else {
             const Bookmark& bm = state_.bookmarks[idx - 1];
             renderer.drawStar(rr.x + 24, rr.y + 20, 10, true);
-            renderer.drawText(bm.label, rr.x + 44, rr.y + 9, 17, {248, 253, 255, 255}, sel);
+            renderer.drawTextCenteredY(bm.label, rr.x + 44, rr.y + rr.h / 2, 17, {248, 253, 255, 255}, sel);
             char pg[24];
-            std::snprintf(pg, sizeof(pg), "Pág %d", bm.page + 1);
-            renderer.drawText(pg, rr.x + rr.w - 14, rr.y + 9, 16, {170, 238, 255, 240}, true, TextAlign::Right);
+            std::snprintf(pg, sizeof(pg), "%s %d", tr("Pg", "Pág", "Pág"), bm.page + 1);
+            renderer.drawTextCenteredY(pg, rr.x + rr.w - 14, rr.y + rr.h / 2, 16, {170, 238, 255, 240}, true, TextAlign::Right);
         }
     }
 
-    renderer.drawText("A abrir   •   X eliminar   •   B cerrar",
+    renderer.drawText(tr("A open   •   X delete   •   B close", "A abrir   •   X eliminar   •   B cerrar", "A abrir   •   X excluir   •   B fechar"),
                       panel.x + panel.w / 2, panel.y + panel.h - 28, 15,
                       {195, 236, 255, 220}, false, TextAlign::Center);
 }
