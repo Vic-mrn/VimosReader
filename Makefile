@@ -27,11 +27,12 @@ APP_ICON    := $(TOPDIR)/icon.jpg
 #---------------------------------------------------------------------------------
 # pkg-config for Switch portlibs
 #---------------------------------------------------------------------------------
-PKGCONF := $(DEVKITPRO)/portlibs/switch/bin/aarch64-none-elf-pkg-config
+PORTLIBS_DIR := $(if $(strip $(PORTLIBS)),$(PORTLIBS),$(DEVKITPRO)/portlibs/switch)
+PKGCONF := $(PORTLIBS_DIR)/bin/aarch64-none-elf-pkg-config
 
 ifeq ($(wildcard $(PKGCONF)),)
 $(warning "aarch64-none-elf-pkg-config not found; falling back to pkg-config with PKG_CONFIG_LIBDIR")
-PKGCONF := PKG_CONFIG_LIBDIR=$(PORTLIBS_PREFIX)/lib/pkgconfig pkg-config
+PKGCONF := PKG_CONFIG_LIBDIR=$(PORTLIBS_DIR)/lib/pkgconfig pkg-config
 endif
 
 SDL_CFLAGS     := $(shell $(PKGCONF) --cflags sdl2 SDL2_image SDL2_ttf 2>/dev/null)
@@ -42,11 +43,11 @@ MUPDF_CFLAGS   := $(shell $(PKGCONF) --cflags mupdf 2>/dev/null)
 MUPDF_LIBS     := $(shell $(PKGCONF) --libs --static mupdf 2>/dev/null)
 
 ifeq ($(strip $(MUPDF_LIBS)),)
-MUPDF_LIBS := $(patsubst lib%, -l%, $(basename $(notdir $(wildcard $(PORTLIBS_PREFIX)/lib/libmupdf*.a))))
+MUPDF_LIBS := $(patsubst lib%, -l%, $(basename $(notdir $(wildcard $(PORTLIBS_DIR)/lib/libmupdf*.a))))
 MUPDF_LIBS += -lharfbuzz -lfreetype -lopenjp2 -ljbig2dec -ljpeg -lpng -lmujs -lgumbo -lz -lbz2 -lpng16
 # Filter only libraries that actually exist in portlibs to avoid missing-lib link failures
-EXISTING_PORTLIBS := $(wildcard $(PORTLIBS_PREFIX)/lib/lib*.a)
-MUPDF_LIBS := $(foreach l,$(MUPDF_LIBS),$(if $(filter $(PORTLIBS_PREFIX)/lib/lib$(l:-l%=%).a,$(EXISTING_PORTLIBS)),$(l),))
+EXISTING_PORTLIBS := $(wildcard $(PORTLIBS_DIR)/lib/lib*.a)
+MUPDF_LIBS := $(foreach l,$(MUPDF_LIBS),$(if $(filter $(PORTLIBS_DIR)/lib/lib$(patsubst -l%,%,$(l)).a,$(EXISTING_PORTLIBS)),$(l),))
 endif
 
 ifeq ($(strip $(SDL_LIBS)),)
@@ -64,7 +65,7 @@ ARCH := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 
 CFLAGS   := -g -Wall -O2 -ffunction-sections \
             $(ARCH) $(DEFINES) \
-            -I$(PORTLIBS_PREFIX)/include \
+            -I$(PORTLIBS_DIR)/include \
             $(SDL_CFLAGS) $(ARCHIVE_CFLAGS) $(MUPDF_CFLAGS) \
             -D__SWITCH__
 

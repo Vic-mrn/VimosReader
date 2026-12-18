@@ -22,6 +22,9 @@ jobs:
           apt-get install -y --no-install-recommends make python3 python3-pil pkg-config
           echo "=== Preinstalled Switch packages ==="
           dkp-pacman -Q | grep -iE 'switch-|mupdf|archive|sdl|pkg|libnx|devkit' || true
+          echo "=== switch-mupdf info ==="
+          dkp-pacman -Qi switch-mupdf | grep -E '^(Name|Version|Depends On)' || true
+          ls -1 /opt/devkitpro/portlibs/switch/lib/libmupdf* 2>/dev/null || true
           echo "=== Missing required packages ==="
           MISSING=""
           for pkg in switch-pkg-config switch-sdl2 switch-sdl2_image switch-sdl2_ttf switch-libarchive switch-mupdf; do
