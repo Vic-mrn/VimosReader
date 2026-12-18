@@ -10,11 +10,12 @@ constexpr int LOGICAL_W = 1280;
 constexpr int LOGICAL_H = 720;
 
 constexpr const char* APP_NAME      = "Vimo's Reader";
-constexpr const char* APP_VERSION   = "1.1.0";
+constexpr const char* APP_VERSION   = "1.3.0";
 constexpr const char* DATA_DIR      = "sdmc:/switch/VimosReader";
 constexpr const char* DEFAULT_BOOKS = "sdmc:/Books";
 constexpr const char* ALT_BOOKS     = "sdmc:/switch/VimosReader/books";
 constexpr const char* COVERS_DIR    = "sdmc:/switch/VimosReader/covers";
+constexpr const char* FONTS_DIR     = "sdmc:/switch/VimosReader/fonts";
 constexpr const char* CONFIG_PATH   = "sdmc:/switch/VimosReader/state.json";
 
 struct Color {
@@ -70,7 +71,10 @@ enum class AeroThemeId : int {
     AquaCielo = 0,
     AuroraVista = 1,
     Esmeralda = 2,
-    Count = 3,
+    ModoOscuro = 3,
+    Minimalista = 4,
+    LiquidGlass = 5,
+    Count = 6,
 };
 
 inline const char* aeroThemeName(AeroThemeId t) {
@@ -78,6 +82,9 @@ inline const char* aeroThemeName(AeroThemeId t) {
         case AeroThemeId::AquaCielo:   return "Aqua Cielo";
         case AeroThemeId::AuroraVista: return "Aurora Vista";
         case AeroThemeId::Esmeralda:   return "Esmeralda";
+        case AeroThemeId::ModoOscuro:  return "Oscuro";
+        case AeroThemeId::Minimalista: return "Minimalista";
+        case AeroThemeId::LiquidGlass: return "Liquid Glass";
         default:                       return "Aqua Cielo";
     }
 }
@@ -88,7 +95,8 @@ enum class BackgroundStyle : int {
     Waves = 2,
     Minimal = 3,
     DarkGlass = 4,
-    Count = 5,
+    Custom = 5,
+    Count = 6,
 };
 
 inline const char* backgroundStyleName(BackgroundStyle b) {
@@ -98,6 +106,7 @@ inline const char* backgroundStyleName(BackgroundStyle b) {
         case BackgroundStyle::Waves:     return "Olas";
         case BackgroundStyle::Minimal:   return "Minimal";
         case BackgroundStyle::DarkGlass: return "Noche";
+        case BackgroundStyle::Custom:    return "Personalizado";
         default:                         return "Clásico";
     }
 }
@@ -256,11 +265,22 @@ struct AppSettings {
     float defaultEpubFontSize = 18.0f;
     int defaultEpubMargin = 28;
     float defaultEpubLineHeight = 1.45f;
+    std::string epubFontFile; // empty = Sistema
     int dimmerPercent = 0; // 0..75
+    int warmthPercent = 0; // 0..70
+    int verticalScrollSpeed = 700; // 400..1200 px/s
+    int verticalPageGap = 12; // 0, 6, 12, 20, 32
+    bool keepAwake = true;
+    bool invertLR = false;
+    bool invertVerticalControls = false;
     bool showStatusBarInReader = true;
     bool animateBubbles = true;
     bool defaultMangaForComics = false;
     bool touchZonesEnabled = true;
+    bool rememberLastTab = true;
+    int lastTab = 0;
+    bool autoOpenLastBook = false;
+    std::string lastBookPath;
 };
 
 struct TocEntry {

@@ -1,56 +1,45 @@
 # Vimo's Reader (Nintendo Switch)
 
-Lector homebrew de **EPUB, PDF, CBZ, CBR** (y también CB7, CBT, XPS y FB2) para Nintendo Switch con interfaz **Frutiger Aero** de alta visibilidad: cristal esmerilado, reflejos especulares, burbujas flotantes, iconos vectoriales suavizados y alto contraste para portátil y dock.
+Lector homebrew de **EPUB, PDF, CBZ, CBR** (y también CB7, CBT, XPS y FB2) para Nintendo Switch con interfaz de alta visibilidad, temas personalizables (incluyendo **Frutiger Aero**, **Oscuro**, **Minimalista** y **Liquid Glass**), iconos vectoriales suavizados y soporte para portátil y dock.
 
-## Novedades en v1.1.0
+## Novedades en v1.3.0
 
-- **Lectura en vertical:**
-  - Nuevo modo **Vertical** de desplazamiento continuo entre páginas (ideal para webtoons, PDFs y lectura fluida con cruceta, sticks, `L`/`R`, arrastre o toques arriba/abajo).
-  - Compatible con rotación `0° / 90° / 180° / 270°` y configurable como **vista inicial** y **orientación inicial** (`Horizontal`, `Vertical 90°`, `Vertical 270°`) en Ajustes.
-  - Botón rápido en la barra inferior del lector para alternar `Simple / Doble / Vertical` e indicador visual en la cabecera.
-- **Nueva pestaña de Ajustes agrupada:**
-  - Integrada directamente en la barra superior (accesible con `L`/`R`, toque o `X`) con 4 secciones navegables con `ZL`/`ZR`:
-    - **Apariencia:** Tema Aero (con muestra de color en vivo), **5 estilos de fondo** (`Clásico`, `Aurora`, `Olas`, `Minimal` y `Noche`) y control de burbujas.
-    - **Biblioteca:** Vista (`Cuadrícula` / `Lista`), orden, **escanear librería** y **limpiar caché de portadas**.
-    - **Lectura:** Vista inicial, orientación inicial, tema de lectura, ajuste de página, tamaño de letra EPUB, atenuador nocturno, modo Manga, zonas táctiles y barra mini.
-    - **Info:** Guía visual compacta de controles, versión y carpetas escaneadas.
-- **Interfaz más limpia con iconos:**
-  - Iconos vectoriales suavizados en pestañas, barra de herramientas, ajustes y controles del lector.
-  - Glifos de botones de Switch en el pie de pantalla y paneles en lugar de frases largas.
-  - Barra secundaria simplificada (contador, aviso compacto de Modo Álbum, orden y alternador de vista con icono) y etiquetas más concisas en tarjetas, estado vacío y cajón de lectura.
+- **3 nuevos temas de interfaz:**
+  - **Oscuro:** modo oscuro en tonos grafito/pizarra con texto claro, glifos de botón adaptados y bajo deslumbramiento.
+  - **Minimalista:** estética moderna y limpia con superficies claras, bordes suaves y brillo sutil.
+  - **Liquid Glass:** inspirado en el vidrio líquido de Apple, con paneles translúcidos luminosos sobre una malla iridiscente suave y mayor desenfoque esmerilado.
+- **Menú superior y submenú rediseñados:**
+  - Pestañas de la barra superior (`Todos`, `Recientes`, `Favoritos`, `Cómics`, `Libros`, `Ajustes`) ahora con **solo icono**, centradas horizontalmente y con **centrado vertical exacto** en todos los textos, botones, reloj y batería.
+  - El título de la sección activa ahora se muestra en el **submenú** junto al icono, el contador de archivos, el orden y el selector de vista.
+- **Corrección de rotación de páginas:**
+  - Las páginas rotadas (`90° / 180° / 270°`) ahora se rotan en software directamente sobre el búfer RGBA y se renderizan con `SDL_RenderCopy` estándar (evitando fallos de recorte/distorsión de `SDL_RenderCopyEx` en Switch).
+  - La caché invalida y re-renderiza automáticamente al cambiar rotación o modo de ajuste para mantener nitidez, y las zonas táctiles rotan junto con la página.
+- **8 nuevos ajustes añadidos** (organizados en **5 categorías** con barra de desplazamiento en Ajustes: *Apariencia*, *Biblioteca*, *Lectura*, *EPUB*, *Info*):
+  - **Fondo personalizado** desde microSD (`sdmc:/switch/VimosReader/wallpaper.jpg` / `.png` / `.jpeg` / `.webp`) con recorte automático 16:9 y desenfoque esmerilado.
+  - **Fuente personalizada para EPUB** desde `sdmc:/switch/VimosReader/fonts/` (`.ttf` / `.otf`, integrada con MuPDF).
+  - **Márgenes e interlineado EPUB por defecto** en la nueva sección *EPUB*.
+  - **Mantener pantalla encendida** mientras lees (`appletSetAutoSleepDisabled`).
+  - **Velocidad de desplazamiento vertical** (`400–1200 px/s`) y **separación entre páginas** (`0, 6, 12, 20, 32 px`).
+  - **Invertir `L / R`** e **invertir controles verticales** (sin alterar el arrastre táctil directo).
+  - **Filtro de luz cálida** (`0–70%`) independiente del atenuador nocturno (también accesible desde el cajón del lector).
+  - **Recordar última pestaña** y **abrir último libro al iniciar**.
 
-## Características (v1.1.0)
+## Historial de versiones
 
-- **Formatos compatibles:**
-  - `EPUB`, `PDF`, `XPS`, `FB2` (motor **MuPDF**).
-  - `CBZ`, `CBR` (RAR / RAR5), `CB7`, `CBT` (**libarchive** + **SDL2_image** con ordenamiento natural de páginas).
-- **Estética Frutiger Aero personalizable:**
-  - **3 temas integrados:** **Aqua Cielo**, **Aurora Vista** y **Esmeralda**.
-  - **5 estilos de fondo:** **Clásico**, **Aurora**, **Olas**, **Minimal** y **Noche**.
-- **Biblioteca completa:**
-  - Escaneo recursivo en `sdmc:/Books`, `sdmc:/switch/VimosReader/books`, `sdmc:/ebooks`, `sdmc:/comics` y `sdmc:/manga`.
-  - Miniaturas de portada cacheadas automáticamente en `sdmc:/switch/VimosReader/covers/` (con opción para limpiar caché desde Ajustes).
-  - Pestañas: **Todos**, **Recientes**, **Favoritos**, **Cómics**, **Libros** y **Ajustes**.
-  - Vista en **cuadrícula** o **lista**, ordenamiento (Título A-Z, Z-A, Recientes, Formato) y barra de progreso en cada libro.
-- **Lector universal:**
-  - Modos **Simple**, **Doble** y **Vertical** (desplazamiento continuo).
-  - **Modo Manga** (lectura derecha → izquierda).
-  - **Rotación** `0° / 90° / 180° / 270°` (*tate* / vertical).
-  - **Zoom y paneo** (`ZL`/`ZR`, pellizco táctil, stick derecho o arrastre).
-  - **Ajuste:** página, ancho, alto o tamaño real.
-  - **Temas de lectura:** Claro, Sepia, Noche, OLED y Contraste.
-  - **Reflow EPUB:** tamaño de letra, márgenes e interlineado.
-  - **Atenuador nocturno** ajustable (0%–75%).
-  - **Índice de capítulos (TOC)**, **marcadores**, barra deslizante de progreso, reloj y batería, y guardado automático por libro en `sdmc:/switch/VimosReader/state.json`.
-  - Usa la fuente del sistema de la Switch (`plGetSharedFontByType`) para mostrar acentos y UTF-8 nítidamente sin fuentes externas pesadas.
+- **[v1.3.0](../../releases/tag/v1.3.0):** temas Oscuro, Minimalista y Liquid Glass; pestañas solo icono con título en submenú; centrado vertical exacto; corrección de rotación; 8 nuevos ajustes (wallpaper, fuentes EPUB, luz cálida, velocidad/gap vertical, keep-awake, invertir controles, recordar pestaña y último libro).
+- **[v1.1.0](../../releases/tag/v1.1.0):** modo de lectura vertical continuo, pestaña de Ajustes agrupada, 5 estilos de fondo, iconos vectoriales suavizados y glifos de botones de Switch.
+- **[v1.0.0](../../releases/tag/v1.0.0):** lanzamiento inicial con estética Frutiger Aero, soporte EPUB/PDF/CBZ/CBR/CB7/CBT/XPS/FB2, biblioteca con caché de portadas y lector completo.
 
 ## Instalación en Nintendo Switch
 
-1. Descarga `VimosReader.nro` desde **Releases** (o **Actions → Artifacts**) y cópialo a:
+1. Descarga `VimosReader.nro` desde **[Releases](../../releases)** y cópialo a:
    `sdmc:/switch/VimosReader/VimosReader.nro`
 2. Coloca tus libros y cómics en:
    `sdmc:/Books/` (o `sdmc:/switch/VimosReader/books/`)
-3. Abre el Homebrew Menu (**recomendado:** mantén pulsado `R` al abrir un juego/título para tener RAM completa, especialmente para PDFs o CBRs pesados).
+3. *(Opcional)* Personalización desde microSD:
+   - **Fondo:** `sdmc:/switch/VimosReader/wallpaper.jpg` (o `.png`)
+   - **Fuentes EPUB:** `sdmc:/switch/VimosReader/fonts/*.ttf` (o `.otf`)
+4. Abre el Homebrew Menu (**recomendado:** mantén pulsado `R` al abrir un juego/título para tener RAM completa, especialmente para PDFs o CBRs pesados).
 
 ## Cómo compilar el `.nro`
 
@@ -58,23 +47,14 @@ Lector homebrew de **EPUB, PDF, CBZ, CBR** (y también CB7, CBT, XPS y FB2) para
 El flujo `.github/workflows/build.yml` compila automáticamente `VimosReader.nro` en cada push a `main` y lo deja listo para descargar en **Actions → Artifacts**.
 
 ### Opción 2: Docker (sin instalar devkitPro)
-En Windows, ejecuta doble clic o desde terminal:
-```bat
-build-docker.bat
-```
-O en PowerShell:
+En Windows, ejecuta doble clic en `build-docker.bat` o desde PowerShell:
 ```powershell
 .\build-docker.ps1
 ```
-El archivo `VimosReader.nro` aparecerá en la raíz del proyecto.
 
 ### Opción 3: devkitPro local (MSYS2 / WSL / Linux)
-Instala las librerías necesarias:
 ```bash
 dkp-pacman -Syu switch-dev switch-pkg-config switch-sdl2 switch-sdl2_image switch-sdl2_ttf switch-libarchive switch-mupdf
-```
-Y compila:
-```bash
 python3 scripts/make_icon.py
 make -j$(nproc)
 ```

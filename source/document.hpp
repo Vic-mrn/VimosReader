@@ -25,7 +25,8 @@ public:
     virtual std::string lastError() const = 0;
 
     // For reflowable documents (EPUB/FB2)
-    virtual void layout(float width, float height, float fontSize, int margin, float lineHeight) = 0;
+    virtual void layout(float width, float height, float fontSize, int margin, float lineHeight,
+                        const std::string& customFontPath = "") = 0;
 
     // Natural page size in points/pixels before zoom
     virtual bool pageSize(int index, float& outW, float& outH) = 0;

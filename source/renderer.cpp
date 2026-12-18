@@ -203,6 +203,10 @@ void AeroRenderer::setBackgroundStyle(BackgroundStyle style) {
     rebuildWallpaper();
 }
 
+void AeroRenderer::reloadWallpaper() {
+    rebuildWallpaper();
+}
+
 void AeroRenderer::initBubbles() {
     bubbles_.clear();
     uint32_t seed = 0xA370BEEFu;
@@ -311,7 +315,66 @@ void AeroRenderer::buildStarTextures() {
 void AeroRenderer::rebuildWallpaper() {
     const AeroPalette& p = palette();
     std::vector<uint8_t> px(BG_W * BG_H * 4, 255);
+    hasCustomBg_ = false;
 
+    if (bgStyle_ == BackgroundStyle::Custom) {
+        static const char* kCandidates[] = {
+            "sdmc:/switch/VimosReader/wallpaper.jpg",
+            "sdmc:/switch/VimosReader/wallpaper.jpeg",
+            "sdmc:/switch/VimosReader/wallpaper.png",
+            "sdmc:/switch/VimosReader/wallpaper.webp",
+        };
+        SDL_Surface* loaded = nullptr;
+        for (const char* path : kCandidates) {
+            loaded = IMG_Load(path);
+            if (loaded) break;
+        }
+        if (loaded) {
+            SDL_Surface* rgba = SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_RGBA32, 0);
+            SDL_FreeSurface(loaded);
+            if (rgba) {
+                if (bgTex_) SDL_DestroyTexture(bgTex_);
+                bgTex_ = SDL_CreateTextureFromSurface(renderer_, rgba);
+                if (bgTex_) {
+                    SDL_SetTextureBlendMode(bgTex_, SDL_BLENDMODE_NONE);
+#if SDL_VERSION_ATLEAST(2, 0, 12)
+                    SDL_SetTextureScaleMode(bgTex_, SDL_ScaleModeLinear);
+#endif
+                    bgTexW_ = rgba->w;
+                    bgTexH_ = rgba->h;
+                    hasCustomBg_ = true;
+
+                    // Center-crop sample into BG_W x BG_H for frosted glass blur
+                    float targetAspect = static_cast<float>(LOGICAL_W) / static_cast<float>(LOGICAL_H);
+                    float srcAspect = static_cast<float>(rgba->w) / std::max(1.0f, static_cast<float>(rgba->h));
+                    int sx0 = 0, sy0 = 0, sw = rgba->w, sh = rgba->h;
+                    if (srcAspect > targetAspect) {
+                        sw = static_cast<int>(rgba->h * targetAspect);
+                        sx0 = (rgba->w - sw) / 2;
+                    } else {
+                        sh = static_cast<int>(rgba->w / targetAspect);
+                        sy0 = (rgba->h - sh) / 2;
+                    }
+                    const uint8_t* sp = static_cast<const uint8_t*>(rgba->pixels);
+                    for (int y = 0; y < BG_H; ++y) {
+                        int sy = sy0 + (y * sh) / BG_H;
+                        const uint8_t* row = sp + static_cast<size_t>(sy) * rgba->pitch;
+                        for (int x = 0; x < BG_W; ++x) {
+                            int sx = sx0 + (x * sw) / BG_W;
+                            size_t di = static_cast<size_t>((y * BG_W + x) * 4);
+                            px[di + 0] = row[sx * 4 + 0];
+                            px[di + 1] = row[sx * 4 + 1];
+                            px[di + 2] = row[sx * 4 + 2];
+                            px[di + 3] = 255;
+                        }
+                    }
+                }
+                SDL_FreeSurface(rgba);
+            }
+        }
+    }
+
+    if (!hasCustomBg_) {
     for (int y = 0; y < BG_H; ++y) {
         float ny = static_cast<float>(y) / (BG_H - 1);
         for (int x = 0; x < BG_W; ++x) {
@@ -370,6 +433,20 @@ void AeroRenderer::rebuildWallpaper() {
                     blendOver(r, g, b, wc, fill);
                     blendOver(r, g, b, {255, 255, 255, 255}, rim);
                 }
+            } else if (p.isLiquidGlass) {
+                // Soft iridescent Apple Liquid Glass ambient mesh
+                Color base = lerpColor(p.bgTop, p.bgBottom, ny);
+                r = base.r; g = base.g; b = base.b;
+                auto orb = [&](float ox, float oy, float rx, float ry, Color col, float str) {
+                    float dx = (nx - ox) * rx;
+                    float dy = (ny - oy) * ry;
+                    blendOver(r, g, b, col, std::exp(-(dx * dx + dy * dy)) * str);
+                };
+                orb(0.18f, 0.22f, 2.0f, 2.4f, p.ribbonB, 0.85f);
+                orb(0.82f, 0.26f, 2.1f, 2.4f, p.ribbonA, 0.82f);
+                orb(0.52f, 0.56f, 1.9f, 2.2f, p.bgHorizon, 0.65f);
+                orb(0.24f, 0.82f, 2.2f, 2.4f, p.horizonGlow, 0.78f);
+                orb(0.76f, 0.80f, 2.2f, 2.5f, p.sunGlow, 0.65f);
             } else {
                 // Classic Frutiger Aero: multi-stop vertical gradient + ribbons + hill
                 Color base;
@@ -419,6 +496,9 @@ void AeroRenderer::rebuildWallpaper() {
     if (bgTex_) SDL_DestroyTexture(bgTex_);
     bgTex_ = createTextureFromRGBA(px.data(), BG_W, BG_H);
     if (bgTex_) SDL_SetTextureBlendMode(bgTex_, SDL_BLENDMODE_NONE);
+    bgTexW_ = BG_W;
+    bgTexH_ = BG_H;
+    }
 
     // 3-pass separable blur for crisp frosted glass panels
     std::vector<uint8_t> tmp(px.size());
@@ -513,7 +593,21 @@ SDL_Texture* AeroRenderer::loadTextureFromFile(const std::string& path) {
 
 void AeroRenderer::drawAeroBackground(bool withBubbles) {
     if (bgTex_) {
-        SDL_RenderCopy(renderer_, bgTex_, nullptr, nullptr);
+        if (hasCustomBg_ && bgTexW_ > 0 && bgTexH_ > 0) {
+            float targetAspect = static_cast<float>(LOGICAL_W) / static_cast<float>(LOGICAL_H);
+            float srcAspect = static_cast<float>(bgTexW_) / static_cast<float>(bgTexH_);
+            SDL_Rect src{ 0, 0, bgTexW_, bgTexH_ };
+            if (srcAspect > targetAspect) {
+                src.w = static_cast<int>(bgTexH_ * targetAspect);
+                src.x = (bgTexW_ - src.w) / 2;
+            } else {
+                src.h = static_cast<int>(bgTexW_ / targetAspect);
+                src.y = (bgTexH_ - src.h) / 2;
+            }
+            SDL_RenderCopy(renderer_, bgTex_, &src, nullptr);
+        } else {
+            SDL_RenderCopy(renderer_, bgTex_, nullptr, nullptr);
+        }
     }
     if (withBubbles && bubbleTex_) {
         const Color tint = palette().bubbleTint;
@@ -645,7 +739,8 @@ void AeroRenderer::drawGlossyBox(Rect r, int radius, Color top, Color bottom, Co
             SDL_RenderCopy(renderer_, shTex, nullptr, &sd);
         }
     }
-    uint8_t gb = clampU8(std::clamp(gloss, 0.0f, 1.0f) * 255.0f);
+    float scaledGloss = gloss * palette().glossScale;
+    uint8_t gb = clampU8(std::clamp(scaledGloss, 0.0f, 1.0f) * 255.0f);
     SDL_Texture* tex = getGlossyBoxTex(r.w, r.h, radius, top, bottom, border, gb);
     if (tex) {
         SDL_Rect dst{ r.x, r.y, r.w, r.h };
@@ -680,7 +775,7 @@ void AeroRenderer::drawGlassPanel(Rect r, int radius, bool dark, bool frosted, f
         };
         SDL_Rect dst{ fx, fy, fw, fh };
         SDL_SetTextureBlendMode(bgBlurTex_, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureAlphaMod(bgBlurTex_, 145);
+        SDL_SetTextureAlphaMod(bgBlurTex_, (p.isLiquidGlass && !dark) ? 195 : 145);
         SDL_RenderCopy(renderer_, bgBlurTex_, &src, &dst);
         SDL_SetTextureAlphaMod(bgBlurTex_, 255);
     }
@@ -717,25 +812,26 @@ void AeroRenderer::drawPillButton(Rect r, const std::string& label, bool focused
                                   int fontSize, bool dark) {
     const AeroPalette& p = palette();
     int rad = r.h / 2;
+    int cy = r.y + r.h / 2;
     if (focused) {
         drawFocusGlow(r, rad, 0.92f);
         drawGlossyBox(r, rad, p.accentTop, p.accentBottom, p.accentBorder, 1.0f, true, 3);
-        drawText(label, r.x + r.w / 2, r.y + (r.h - fontSize) / 2 - 2, fontSize,
-                 p.textOnAccent, true, TextAlign::Center, true, {0, 42, 84, 180});
+        drawTextCenteredY(label, r.x + r.w / 2, cy, fontSize,
+                          p.textOnAccent, true, TextAlign::Center, true, {0, 42, 84, 180});
     } else if (active) {
         Color at = lerpColor(p.accentTop, p.pillTop, 0.18f);
         Color ab = lerpColor(p.accentBottom, p.pillBottom, 0.18f);
         drawGlossyBox(r, rad, at, ab, p.accentBorder, 0.95f, true, 2);
-        drawText(label, r.x + r.w / 2, r.y + (r.h - fontSize) / 2 - 2, fontSize,
-                 p.textOnAccent, true, TextAlign::Center, true, {0, 42, 84, 160});
+        drawTextCenteredY(label, r.x + r.w / 2, cy, fontSize,
+                          p.textOnAccent, true, TextAlign::Center, true, {0, 42, 84, 160});
     } else if (dark) {
         drawGlossyBox(r, rad, {30, 88, 138, 210}, {14, 52, 92, 220}, p.darkPanelBorder, 0.85f, false);
-        drawText(label, r.x + r.w / 2, r.y + (r.h - fontSize) / 2 - 2, fontSize,
-                 p.textOnDark, false, TextAlign::Center, true, {0, 14, 30, 150});
+        drawTextCenteredY(label, r.x + r.w / 2, cy, fontSize,
+                          p.textOnDark, false, TextAlign::Center, true, {0, 14, 30, 150});
     } else {
         drawGlossyBox(r, rad, p.pillTop, p.pillBottom, p.pillBorder, 0.90f, true, 2);
-        drawText(label, r.x + r.w / 2, r.y + (r.h - fontSize) / 2 - 2, fontSize,
-                 p.textPrimary, false, TextAlign::Center, true, p.textShadowLight);
+        drawTextCenteredY(label, r.x + r.w / 2, cy, fontSize,
+                          p.textPrimary, false, TextAlign::Center, true, p.textShadowLight);
     }
 }
 
@@ -758,8 +854,8 @@ void AeroRenderer::drawBadge(int x, int y, const std::string& text, Color bgColo
     Color top = lerpColor(bgColor, {255, 255, 255, 255}, 0.25f);
     Color bot = lerpColor(bgColor, {0, 0, 0, 255}, 0.18f);
     drawGlossyBox({x, y, bw, bh}, bh / 2, top, bot, {255, 255, 255, 220}, 0.85f, true, 2);
-    drawText(text, x + bw / 2, y + 2, fontSize, {255, 255, 255, 255}, true,
-             TextAlign::Center, true, {0, 0, 0, 140});
+    drawTextCenteredY(text, x + bw / 2, y + bh / 2, fontSize, {255, 255, 255, 255}, true,
+                      TextAlign::Center, true, {0, 0, 0, 140});
 }
 
 void AeroRenderer::drawStar(int cx, int cy, int radius, bool filled) {
@@ -1001,20 +1097,21 @@ void AeroRenderer::drawIcon(IconId id, int cx, int cy, int size, Color color) {
 int AeroRenderer::drawButtonGlyph(int leftX, int centerY, const char* label, bool dark) {
     if (!label || !label[0]) return 0;
     const AeroPalette& p = palette();
+    bool useDark = dark || p.isDark;
     int len = static_cast<int>(std::strlen(label));
-    int fs = (len <= 1) ? 14 : 12;
+    int fs = (len <= 1) ? 13 : 11;
     int tw = measureTextWidth(label, fs, true);
     int h = 24;
     int w = (len <= 1) ? 24 : std::max(28, tw + 14);
     Rect r{ leftX, centerY - h / 2, w, h };
 
-    Color top = dark ? Color{56, 118, 172, 235} : Color{250, 254, 255, 245};
-    Color bot = dark ? Color{22, 64, 108, 240} : Color{186, 224, 246, 235};
-    Color brd = dark ? Color{155, 232, 255, 230} : p.accentBottom;
-    Color tc = dark ? Color{255, 255, 255, 255} : p.textPrimary;
+    Color top = useDark ? Color{56, 118, 172, 235} : Color{250, 254, 255, 245};
+    Color bot = useDark ? Color{22, 64, 108, 240} : Color{186, 224, 246, 235};
+    Color brd = useDark ? Color{155, 232, 255, 230} : p.accentBottom;
+    Color tc = useDark ? Color{255, 255, 255, 255} : p.textPrimary;
 
     drawGlossyBox(r, h / 2, top, bot, brd, 0.85f, false);
-    drawText(label, r.x + r.w / 2, r.y + (r.h - fs) / 2 - 2, fs, tc, true, TextAlign::Center);
+    drawTextCenteredY(label, r.x + r.w / 2, centerY, fs, tc, true, TextAlign::Center);
     return w;
 }
 
@@ -1078,7 +1175,7 @@ void AeroRenderer::drawIconPillButton(Rect r, IconId icon, const std::string& la
     int hintGap = 0;
     if (keyHint && keyHint[0]) {
         int hlen = static_cast<int>(std::strlen(keyHint));
-        hintW = (hlen <= 1) ? 24 : std::max(28, measureTextWidth(keyHint, 12, true) + 14);
+        hintW = (hlen <= 1) ? 24 : std::max(28, measureTextWidth(keyHint, 11, true) + 14);
         hintGap = 8;
     }
     int totalW = iconSz + gap + tw + hintGap + hintW;
@@ -1088,8 +1185,8 @@ void AeroRenderer::drawIconPillButton(Rect r, IconId icon, const std::string& la
     drawIcon(icon, startX + iconSz / 2, cy, iconSz, tc);
     int curX = startX + iconSz + gap;
     if (!label.empty()) {
-        drawText(label, curX, r.y + (r.h - fontSize) / 2 - 2, fontSize, tc, bold,
-                 TextAlign::Left, true, sc);
+        drawTextCenteredY(label, curX, cy, fontSize, tc, bold,
+                          TextAlign::Left, true, sc);
         curX += tw;
     }
     if (hintW > 0) {
@@ -1117,9 +1214,10 @@ void AeroRenderer::drawRectOutline(Rect r, Color c, int thickness) {
 }
 
 void AeroRenderer::drawDivider(int x, int y, int w, bool dark) {
-    Color c = dark ? Color{150, 230, 255, 70} : palette().divider;
+    bool useDark = dark || palette().isDark;
+    Color c = useDark ? Color{150, 230, 255, 65} : palette().divider;
     drawRectFilled({x, y, w, 1}, c);
-    drawRectFilled({x, y + 1, w, 1}, {255, 255, 255, dark ? uint8_t(30) : uint8_t(120)});
+    drawRectFilled({x, y + 1, w, 1}, {255, 255, 255, useDark ? uint8_t(24) : uint8_t(120)});
 }
 
 AeroRenderer::CachedTex* AeroRenderer::getTextTex(const std::string& text, int size, Color color, bool bold) {
@@ -1163,7 +1261,7 @@ void AeroRenderer::drawText(const std::string& text, int x, int y, int size, Col
     if (align == TextAlign::Center) dx = x - ct->w / 2;
     else if (align == TextAlign::Right) dx = x - ct->w;
 
-    if (shadow) {
+    if (shadow && shadowColor.a > 0) {
         CachedTex* st = getTextTex(text, size, shadowColor, bold);
         if (st && st->tex) {
             SDL_Rect sd{ dx, y + 1, st->w, st->h };
@@ -1172,6 +1270,21 @@ void AeroRenderer::drawText(const std::string& text, int x, int y, int size, Col
     }
     SDL_Rect dst{ dx, y, ct->w, ct->h };
     SDL_RenderCopy(renderer_, ct->tex, nullptr, &dst);
+}
+
+void AeroRenderer::drawTextCenteredY(const std::string& text, int x, int centerY, int size, Color color,
+                                     bool bold, TextAlign align, bool shadow, Color shadowColor) {
+    if (text.empty()) return;
+    CachedTex* ct = getTextTex(text, size, color, bold);
+    if (!ct || !ct->tex) return;
+    int dy = centerY - ct->h / 2;
+    drawText(text, x, dy, size, color, bold, align, shadow, shadowColor);
+}
+
+int AeroRenderer::measureTextHeight(int size, bool bold) {
+    TTF_Font* font = fonts_.get(size, bold);
+    if (!font) return size;
+    return TTF_FontHeight(font);
 }
 
 int AeroRenderer::measureTextWidth(const std::string& text, int size, bool bold) {
@@ -1262,10 +1375,10 @@ void AeroRenderer::drawSystemStatus(int rightX, int centerY, const SystemInfo& s
 
     char pctBuf[16];
     std::snprintf(pctBuf, sizeof(pctBuf), "%d%%%s", sys.batteryPercent, sys.charging ? "+" : "");
-    drawText(pctBuf, bx - 8, centerY - 10, 16, tc, true, TextAlign::Right, true, sc);
+    drawTextCenteredY(pctBuf, bx - 8, centerY, 16, tc, true, TextAlign::Right, true, sc);
 
     // Clock
-    drawText(sys.clockText, bx - 68, centerY - 11, 18, tc, true, TextAlign::Right, true, sc);
+    drawTextCenteredY(sys.clockText, bx - 68, centerY, 18, tc, true, TextAlign::Right, true, sc);
 }
 
 void AeroRenderer::drawBookPlaceholder(Rect r, const BookEntry& book) {

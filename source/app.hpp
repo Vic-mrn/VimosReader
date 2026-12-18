@@ -8,6 +8,7 @@
 #include "types.hpp"
 
 #include <string>
+#include <vector>
 
 namespace vimo {
 
@@ -20,8 +21,9 @@ enum class SettingsCategory : int {
     Appearance = 0,
     Library = 1,
     Reading = 2,
-    Info = 3,
-    Count = 4,
+    Epub = 3,
+    Info = 4,
+    Count = 5,
 };
 
 class App {
@@ -49,12 +51,15 @@ private:
 
     SettingsCategory settingsCat_ = SettingsCategory::Appearance;
     int settingsCursor_ = 0;
+    int settingsScroll_ = 0;
+    std::vector<std::string> fontFiles_;
 
     std::string toastText_;
     float toastTimer_ = 0.0f;
     float sysPollTimer_ = 0.0f;
 
     void pollSystemInfo();
+    void scanFonts();
     void showToast(const std::string& msg, float duration = 2.6f);
     void selectTab(LibraryTab tab);
     void rescanLibrary();

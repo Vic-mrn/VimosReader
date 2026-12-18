@@ -50,6 +50,9 @@ struct AeroPalette {
     Color starGold;
     Color bubbleTint;
     Color divider;
+    bool isDark = false;
+    float glossScale = 1.0f;
+    bool isLiquidGlass = false;
 };
 
 struct ReadingPalette {

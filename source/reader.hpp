@@ -45,9 +45,13 @@ public:
 private:
     struct CachedPage {
         SDL_Texture* tex = nullptr;
-        int w = 0;
-        int h = 0;
+        int w = 0;       // texture width (post-rotation)
+        int h = 0;       // texture height (post-rotation)
+        int origW = 0;   // unrotated rendered width
+        int origH = 0;   // unrotated rendered height
         int zoomBucket = 100;
+        int rotation = 0;
+        FitMode fitMode = FitMode::FitPage;
         ReadingTheme theme = ReadingTheme::Light;
         int layoutEpoch = 0;
         uint64_t lastUsed = 0;
@@ -56,9 +60,11 @@ private:
     std::unique_ptr<IDocument> doc_;
     std::string path_;
     std::string displayTitle_;
+    std::string customFontPath_;
     BookState state_{};
     bool lowMem_ = false;
     bool stateDirty_ = false;
+    int verticalGap_ = 12;
 
     std::vector<TocEntry> toc_;
     std::unordered_map<int, CachedPage> pageCache_;

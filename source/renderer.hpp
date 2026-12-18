@@ -60,6 +60,8 @@ public:
     AeroThemeId themeId() const { return themeId_; }
     void setBackgroundStyle(BackgroundStyle style);
     BackgroundStyle backgroundStyle() const { return bgStyle_; }
+    void reloadWallpaper();
+    bool hasCustomWallpaper() const { return hasCustomBg_; }
     const AeroPalette& palette() const { return getAeroPalette(themeId_); }
 
     void update(float dt, bool animateBubbles);
@@ -96,7 +98,11 @@ public:
     void drawText(const std::string& text, int x, int y, int size, Color color,
                   bool bold = false, TextAlign align = TextAlign::Left,
                   bool shadow = false, Color shadowColor = {0, 20, 40, 120});
+    void drawTextCenteredY(const std::string& text, int x, int centerY, int size, Color color,
+                           bool bold = false, TextAlign align = TextAlign::Left,
+                           bool shadow = false, Color shadowColor = {0, 20, 40, 120});
     int measureTextWidth(const std::string& text, int size, bool bold = false);
+    int measureTextHeight(int size, bool bold = false);
     std::string truncateText(const std::string& text, int maxWidth, int size, bool bold = false);
     void drawTextWrapped(const std::string& text, Rect bounds, int size, Color color,
                          bool bold = false, int lineSpacing = 6, TextAlign align = TextAlign::Left);
@@ -126,6 +132,9 @@ private:
     FontManager fonts_;
     AeroThemeId themeId_ = AeroThemeId::AquaCielo;
     BackgroundStyle bgStyle_ = BackgroundStyle::Classic;
+    bool hasCustomBg_ = false;
+    int bgTexW_ = 0;
+    int bgTexH_ = 0;
 
     SDL_Texture* bgTex_ = nullptr;
     SDL_Texture* bgBlurTex_ = nullptr;

@@ -7,13 +7,65 @@
 #include <cstdio>
 #include <filesystem>
 
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
+
 namespace vimo {
 
 namespace fs = std::filesystem;
 
+static void setAutoSleepDisabledSafe(bool disabled) {
+#ifdef __SWITCH__
+    appletSetAutoSleepDisabled(disabled);
+#else
+    (void)disabled;
+#endif
+}
+
+static void rotateRenderedPage(RenderedPage& rp, int deg) {
+    if (deg == 0 || rp.width <= 0 || rp.height <= 0 || rp.rgba.empty()) return;
+    const int w = rp.width;
+    const int h = rp.height;
+    const uint32_t* src = reinterpret_cast<const uint32_t*>(rp.rgba.data());
+    std::vector<uint8_t> out(rp.rgba.size());
+    uint32_t* dst = reinterpret_cast<uint32_t*>(out.data());
+
+    if (deg == 90) {
+        // Clockwise 90: (x, y) -> (h - 1 - y, x)
+        for (int y = 0; y < h; ++y) {
+            const uint32_t* srow = src + static_cast<size_t>(y) * w;
+            const int dx = h - 1 - y;
+            for (int x = 0; x < w; ++x) {
+                dst[static_cast<size_t>(x) * h + dx] = srow[x];
+            }
+        }
+        rp.width = h;
+        rp.height = w;
+    } else if (deg == 180) {
+        for (int y = 0; y < h; ++y) {
+            const uint32_t* srow = src + static_cast<size_t>(y) * w;
+            uint32_t* drow = dst + static_cast<size_t>(h - 1 - y) * w;
+            for (int x = 0; x < w; ++x) {
+                drow[w - 1 - x] = srow[x];
+            }
+        }
+    } else if (deg == 270) {
+        // Counter-clockwise 90: (x, y) -> (y, w - 1 - x)
+        for (int y = 0; y < h; ++y) {
+            const uint32_t* srow = src + static_cast<size_t>(y) * w;
+            for (int x = 0; x < w; ++x) {
+                dst[static_cast<size_t>(w - 1 - x) * h + y] = srow[x];
+            }
+        }
+        rp.width = h;
+        rp.height = w;
+    }
+    rp.rgba = std::move(out);
+}
+
 static constexpr int TOP_BAR_H = 74;
 static constexpr int BOT_BAR_H = 118;
-static constexpr int VERTICAL_GAP = 12;
 static constexpr Rect SCRUB_RECT = { 120, LOGICAL_H - 96, LOGICAL_W - 240, 22 };
 
 static constexpr Rect HUD_BTN_TOC    = { 32, LOGICAL_H - 58, 168, 40 };
@@ -92,7 +144,7 @@ void ReaderScreen::applyReflowLayout(bool preserveRatio) {
         }
     }
 
-    doc_->layout(pageW, pageH, state_.epubFontSize, state_.epubMargin, state_.epubLineHeight);
+    doc_->layout(pageW, pageH, state_.epubFontSize, state_.epubMargin, state_.epubLineHeight, customFontPath_);
     state_.totalPages = doc_->pageCount();
     if (preserveRatio && state_.totalPages > 0) {
         state_.page = std::clamp(static_cast<int>(ratio * (state_.totalPages - 1) + 0.5f),
@@ -119,6 +171,13 @@ bool ReaderScreen::open(const std::string& path, ConfigStore& config, AeroRender
     path_ = path;
     state_ = config.getOrCreateBook(path, doc_->format());
     state_.lastOpened = ConfigStore::currentTimestamp();
+    config.settings.lastBookPath = path;
+    verticalGap_ = std::clamp(config.settings.verticalPageGap, 0, 40);
+    if (!config.settings.epubFontFile.empty()) {
+        customFontPath_ = std::string(FONTS_DIR) + "/" + config.settings.epubFontFile;
+    } else {
+        customFontPath_.clear();
+    }
 
     if (!doc_->title().empty()) {
         displayTitle_ = doc_->title();
@@ -146,6 +205,9 @@ bool ReaderScreen::open(const std::string& path, ConfigStore& config, AeroRender
     stateDirty_ = true;
     syncStateToConfig(config);
     config.save();
+    if (config.settings.keepAwake) {
+        setAutoSleepDisabledSafe(true);
+    }
 
     // Render first visible page immediately
     getOrRenderPage(state_.page, renderer);
@@ -163,9 +225,11 @@ void ReaderScreen::close(ConfigStore& config) {
         syncStateToConfig(config);
         config.save();
     }
+    setAutoSleepDisabledSafe(false);
     clearPageCache();
     pageDims_.clear();
     verticalOffset_ = 0.0f;
+    customFontPath_.clear();
     doc_.reset();
     toc_.clear();
     path_.clear();
@@ -202,6 +266,8 @@ void ReaderScreen::stepPage(int delta) {
 void ReaderScreen::rotateNext() {
     state_.rotation = (state_.rotation + 90) % 360;
     resetView();
+    ++layoutEpoch_;
+    clearPageCache();
     if (doc_ && doc_->isReflowable()) {
         applyReflowLayout(true);
     } else {
@@ -281,7 +347,9 @@ ReaderScreen::CachedPage* ReaderScreen::getOrRenderPage(int pageIndex, AeroRende
     auto it = pageCache_.find(pageIndex);
     if (it != pageCache_.end()) {
         CachedPage& cp = it->second;
-        if (cp.zoomBucket == bucket && cp.theme == state_.readingTheme && cp.layoutEpoch == layoutEpoch_) {
+        if (cp.zoomBucket == bucket && cp.theme == state_.readingTheme &&
+            cp.layoutEpoch == layoutEpoch_ && cp.rotation == state_.rotation &&
+            cp.fitMode == state_.fitMode) {
             cp.lastUsed = frameTick_;
             return &cp;
         }
@@ -296,12 +364,20 @@ ReaderScreen::CachedPage* ReaderScreen::getOrRenderPage(int pageIndex, AeroRende
 
     applyReadingThemeFilter(rp, state_.readingTheme);
 
+    int origW = rp.width;
+    int origH = rp.height;
+    pageDims_[pageIndex] = { static_cast<float>(origW), static_cast<float>(origH) };
+
+    if (state_.rotation != 0) {
+        rotateRenderedPage(rp, state_.rotation);
+    }
+
     SDL_Texture* tex = renderer.createTextureFromRGBA(rp.rgba.data(), rp.width, rp.height);
     if (!tex) return nullptr;
 
-    pageDims_[pageIndex] = { static_cast<float>(rp.width), static_cast<float>(rp.height) };
     auto res = pageCache_.emplace(pageIndex, CachedPage{
-        tex, rp.width, rp.height, bucket, state_.readingTheme, layoutEpoch_, frameTick_
+        tex, rp.width, rp.height, origW, origH, bucket, state_.rotation,
+        state_.fitMode, state_.readingTheme, layoutEpoch_, frameTick_
     });
     prunePageCache();
     return &res.first->second;
@@ -309,8 +385,8 @@ ReaderScreen::CachedPage* ReaderScreen::getOrRenderPage(int pageIndex, AeroRende
 
 void ReaderScreen::computePageFittedSize(int pageIndex, int& outW, int& outH) {
     auto it = pageCache_.find(pageIndex);
-    if (it != pageCache_.end() && it->second.w > 0 && it->second.h > 0) {
-        computeFittedRect(it->second.w, it->second.h, outW, outH);
+    if (it != pageCache_.end() && it->second.origW > 0 && it->second.origH > 0) {
+        computeFittedRect(it->second.origW, it->second.origH, outW, outH);
         return;
     }
     auto dit = pageDims_.find(pageIndex);
@@ -338,7 +414,7 @@ void ReaderScreen::normalizeVerticalScroll() {
     while (state_.page + 1 < state_.totalPages) {
         int cw = 0, ch = 0;
         computePageFittedSize(state_.page, cw, ch);
-        float span = static_cast<float>(ch + VERTICAL_GAP);
+        float span = static_cast<float>(ch + verticalGap_);
         if (verticalOffset_ >= span) {
             verticalOffset_ -= span;
             ++state_.page;
@@ -353,7 +429,7 @@ void ReaderScreen::normalizeVerticalScroll() {
         --state_.page;
         int pw = 0, ph = 0;
         computePageFittedSize(state_.page, pw, ph);
-        verticalOffset_ += static_cast<float>(ph + VERTICAL_GAP);
+        verticalOffset_ += static_cast<float>(ph + verticalGap_);
         stateDirty_ = true;
         needPreload_ = true;
     }
@@ -369,7 +445,7 @@ void ReaderScreen::normalizeVerticalScroll() {
         int cw = 0, ch = 0;
         computePageFittedSize(p, cw, ch);
         remH += static_cast<float>(ch);
-        if (p + 1 < state_.totalPages) remH += static_cast<float>(VERTICAL_GAP);
+        if (p + 1 < state_.totalPages) remH += static_cast<float>(verticalGap_);
         if (p + 1 == state_.totalPages) {
             hitEnd = true;
             break;
@@ -430,7 +506,7 @@ void ReaderScreen::clampPan(int contentW, int contentH) {
 }
 
 int ReaderScreen::settingsItemCount() const {
-    return (doc_ && doc_->isReflowable()) ? 14 : 11;
+    return (doc_ && doc_->isReflowable()) ? 15 : 12;
 }
 
 ReaderAction ReaderScreen::handleSettingsInput(const InputState& in, ConfigStore& config, AeroRenderer& renderer) {
@@ -487,6 +563,9 @@ ReaderAction ReaderScreen::handleSettingsInput(const InputState& in, ConfigStore
         int n = static_cast<int>(FitMode::Count);
         state_.fitMode = static_cast<FitMode>((static_cast<int>(state_.fitMode) + step + n) % n);
         resetView();
+        ++layoutEpoch_;
+        clearPageCache();
+        needPreload_ = true;
     } else if (idx == 2) {
         int n = static_cast<int>(PageLayout::Count);
         state_.layout = static_cast<PageLayout>((static_cast<int>(state_.layout) + step + n) % n);
@@ -497,23 +576,28 @@ ReaderAction ReaderScreen::handleSettingsInput(const InputState& in, ConfigStore
     } else if (idx == 4) {
         state_.rotation = (state_.rotation + (step > 0 ? 90 : 270)) % 360;
         resetView();
+        ++layoutEpoch_;
+        clearPageCache();
         if (reflow) applyReflowLayout(true);
+        else needPreload_ = true;
     } else if (idx == 5) {
         zoom_ = std::clamp(zoom_ + step * 0.25f, 0.75f, 3.5f);
         if (zoom_ <= 1.0f) { panX_ = 0.0f; panY_ = 0.0f; }
     } else if (idx == 6) {
         config.settings.dimmerPercent = std::clamp(config.settings.dimmerPercent + step * 5, 0, 75);
-    } else if (reflow && idx == 7) {
+    } else if (idx == 7) {
+        config.settings.warmthPercent = std::clamp(config.settings.warmthPercent + step * 5, 0, 70);
+    } else if (reflow && idx == 8) {
         state_.epubFontSize = std::clamp(state_.epubFontSize + step * 2.0f, 12.0f, 34.0f);
         applyReflowLayout(true);
-    } else if (reflow && idx == 8) {
+    } else if (reflow && idx == 9) {
         state_.epubMargin = std::clamp(state_.epubMargin + step * 6, 10, 76);
         applyReflowLayout(true);
-    } else if (reflow && idx == 9) {
+    } else if (reflow && idx == 10) {
         state_.epubLineHeight = std::clamp(state_.epubLineHeight + step * 0.1f, 1.15f, 2.05f);
         applyReflowLayout(true);
     } else {
-        int base = reflow ? 10 : 7;
+        int base = reflow ? 11 : 8;
         if (idx == base + 0) {
             config.settings.showStatusBarInReader = !config.settings.showStatusBarInReader;
         } else if (idx == base + 1) {
@@ -735,23 +819,27 @@ ReaderAction ReaderScreen::update(float dt, const InputState& in, ConfigStore& c
 
     int vw = LOGICAL_W, vh = LOGICAL_H;
     computeViewportSize(vw, vh);
+    verticalGap_ = std::clamp(config.settings.verticalPageGap, 0, 40);
+    int lrSign = config.settings.invertLR ? -1 : 1;
 
     // When HUD is visible, L/R open TOC/Bookmarks for effortless controller-only access
     if (hudVisible_) {
         if (in.isDown(Button::L)) { drawer_ = ReaderDrawer::Toc; return ReaderAction::None; }
         if (in.isDown(Button::R)) { drawer_ = ReaderDrawer::Bookmarks; return ReaderAction::None; }
     } else if (state_.layout == PageLayout::Vertical) {
-        if (in.isDown(Button::R)) scrollVerticalBy(static_cast<float>(vh) * 0.82f);
-        if (in.isDown(Button::L)) scrollVerticalBy(-static_cast<float>(vh) * 0.82f);
+        int vSign = config.settings.invertVerticalControls ? -1 : 1;
+        if (in.isDown(Button::R)) scrollVerticalBy(static_cast<float>(vh) * 0.82f * lrSign * vSign);
+        if (in.isDown(Button::L)) scrollVerticalBy(-static_cast<float>(vh) * 0.82f * lrSign * vSign);
     } else {
         // L/R page stepping when reading
-        int rtlStep = state_.mangaMode ? -1 : 1;
+        int rtlStep = (state_.mangaMode ? -1 : 1) * lrSign;
         if (in.isDown(Button::R)) stepPage(rtlStep);
         if (in.isDown(Button::L)) stepPage(-rtlStep);
     }
 
     if (state_.layout == PageLayout::Vertical) {
-        float scrollSpeed = 680.0f * dt;
+        float scrollSpeed = static_cast<float>(std::clamp(config.settings.verticalScrollSpeed, 400, 1200)) * dt;
+        float vSign = config.settings.invertVerticalControls ? -1.0f : 1.0f;
         float sx = (in.rightX + in.leftX) * scrollSpeed;
         float sy = (in.rightY + in.leftY) * scrollSpeed;
 
@@ -760,16 +848,21 @@ ReaderAction ReaderScreen::update(float dt, const InputState& in, ConfigStore& c
         if (in.isHeld(Button::Down))  sy += scrollSpeed;
         if (in.isHeld(Button::Up))    sy -= scrollSpeed;
 
-        if (in.touching && !hudVisible_ && !in.pinching) {
-            sx -= static_cast<float>(in.touchDeltaX);
-            sy -= static_cast<float>(in.touchDeltaY);
-        }
-
         float pageDx = 0.0f, pageDy = 0.0f;
-        if (state_.rotation == 0)        { pageDx = sx;  pageDy = sy;  }
-        else if (state_.rotation == 90)  { pageDx = sy;  pageDy = -sx; }
-        else if (state_.rotation == 180) { pageDx = -sx; pageDy = -sy; }
-        else                             { pageDx = -sy; pageDy = sx;  }
+        if (state_.rotation == 0)        { pageDx = sx;  pageDy = sy * vSign;  }
+        else if (state_.rotation == 90)  { pageDx = sy;  pageDy = -sx * vSign; }
+        else if (state_.rotation == 180) { pageDx = -sx; pageDy = -sy * vSign; }
+        else                             { pageDx = -sy; pageDy = sx * vSign;  }
+
+        // Touch drag always follows finger directly without invertVerticalControls
+        if (in.touching && !hudVisible_ && !in.pinching) {
+            float tx = -static_cast<float>(in.touchDeltaX);
+            float ty = -static_cast<float>(in.touchDeltaY);
+            if (state_.rotation == 0)        { pageDx += tx; pageDy += ty; }
+            else if (state_.rotation == 90)  { pageDx += ty; pageDy -= tx; }
+            else if (state_.rotation == 180) { pageDx -= tx; pageDy -= ty; }
+            else                             { pageDx -= ty; pageDy += tx; }
+        }
 
         panX_ -= pageDx;
         if (std::fabs(pageDy) > 0.01f) {
@@ -836,11 +929,19 @@ ReaderAction ReaderScreen::update(float dt, const InputState& in, ConfigStore& c
             stepPage(pageDir * rtl);
         }
 
-        // Touch tap zones when HUD is hidden
+        // Rotation-aware touch tap zones when HUD is hidden
         if (!hudVisible_ && in.tapped && config.settings.touchZonesEnabled) {
-            if (in.touchX < LOGICAL_W * 0.28f) {
+            float rx = static_cast<float>(in.touchX - LOGICAL_W / 2);
+            float ry = static_cast<float>(in.touchY - LOGICAL_H / 2);
+            float px = 0.0f;
+            if (state_.rotation == 0)        px = rx;
+            else if (state_.rotation == 90)  px = ry;
+            else if (state_.rotation == 180) px = -rx;
+            else                             px = -ry;
+            float normX = px / std::max(1.0f, static_cast<float>(vw));
+            if (normX < -0.22f) {
                 stepPage(-rtl);
-            } else if (in.touchX > LOGICAL_W * 0.72f) {
+            } else if (normX > 0.22f) {
                 stepPage(rtl);
             } else {
                 hudVisible_ = true;
@@ -872,9 +973,11 @@ void ReaderScreen::render(AeroRenderer& renderer, const AppSettings& settings, c
     if (doc_) {
         auto drawPageRotated = [&](CachedPage* cp, int cx, int cy, int dw, int dh) {
             if (!cp || !cp->tex) return;
-            SDL_Rect dst{ cx - dw / 2, cy - dh / 2, dw, dh };
-            SDL_RenderCopyEx(renderer.raw(), cp->tex, nullptr, &dst,
-                             static_cast<double>(state_.rotation), nullptr, SDL_FLIP_NONE);
+            // Texture is already software-rotated to state_.rotation inside getOrRenderPage
+            int sw = (state_.rotation == 90 || state_.rotation == 270) ? dh : dw;
+            int sh = (state_.rotation == 90 || state_.rotation == 270) ? dw : dh;
+            SDL_Rect dst{ cx - sw / 2, cy - sh / 2, sw, sh };
+            SDL_RenderCopy(renderer.raw(), cp->tex, nullptr, &dst);
         };
 
         auto pageOffsetToScreen = [&](float ox, float oy, int& sx, int& sy) {
@@ -901,9 +1004,9 @@ void ReaderScreen::render(AeroRenderer& renderer, const AppSettings& settings, c
             if (curTop > -halfH && state_.page > 0) {
                 CachedPage* prev = getOrRenderPage(state_.page - 1, renderer);
                 int pw = 0, ph = 0;
-                if (prev) computeFittedRect(prev->w, prev->h, pw, ph);
+                if (prev) computeFittedRect(prev->origW, prev->origH, pw, ph);
                 else computePageFittedSize(state_.page - 1, pw, ph);
-                float cy = curTop - static_cast<float>(VERTICAL_GAP) - ph * 0.5f;
+                float cy = curTop - static_cast<float>(verticalGap_) - ph * 0.5f;
                 int sx, sy;
                 pageOffsetToScreen(panX_, cy, sx, sy);
                 drawPageRotated(prev, LOGICAL_W / 2 + sx, LOGICAL_H / 2 + sy, pw, ph);
@@ -913,7 +1016,7 @@ void ReaderScreen::render(AeroRenderer& renderer, const AppSettings& settings, c
             for (int pIdx = state_.page; pIdx < state_.totalPages && curTop < halfH + 32.0f; ++pIdx) {
                 CachedPage* cp = getOrRenderPage(pIdx, renderer);
                 int dw = 0, dh = 0;
-                if (cp) computeFittedRect(cp->w, cp->h, dw, dh);
+                if (cp) computeFittedRect(cp->origW, cp->origH, dw, dh);
                 else computePageFittedSize(pIdx, dw, dh);
                 float cy = curTop + dh * 0.5f;
                 int sx, sy;
@@ -921,7 +1024,7 @@ void ReaderScreen::render(AeroRenderer& renderer, const AppSettings& settings, c
                 if (cp) {
                     drawPageRotated(cp, LOGICAL_W / 2 + sx, LOGICAL_H / 2 + sy, dw, dh);
                 }
-                curTop += static_cast<float>(dh + VERTICAL_GAP);
+                curTop += static_cast<float>(dh + verticalGap_);
             }
         } else if (state_.layout == PageLayout::Double && state_.page + 1 < state_.totalPages) {
             int firstIdx = state_.page;
@@ -932,8 +1035,8 @@ void ReaderScreen::render(AeroRenderer& renderer, const AppSettings& settings, c
             CachedPage* pL = getOrRenderPage(leftIdx, renderer);
             CachedPage* pR = getOrRenderPage(rightIdx, renderer);
             int lw = 0, lh = 0, rw = 0, rh = 0;
-            if (pL) computeFittedRect(pL->w, pL->h, lw, lh);
-            if (pR) computeFittedRect(pR->w, pR->h, rw, rh);
+            if (pL) computeFittedRect(pL->origW, pL->origH, lw, lh);
+            if (pR) computeFittedRect(pR->origW, pR->origH, rw, rh);
             int totalW = lw + rw + 8;
             int maxH = std::max(lh, rh);
             clampPan(totalW, maxH);
@@ -947,7 +1050,7 @@ void ReaderScreen::render(AeroRenderer& renderer, const AppSettings& settings, c
             CachedPage* p = getOrRenderPage(state_.page, renderer);
             if (p) {
                 int dw = 0, dh = 0;
-                computeFittedRect(p->w, p->h, dw, dh);
+                computeFittedRect(p->origW, p->origH, dw, dh);
                 clampPan(dw, dh);
                 int sx, sy;
                 pageOffsetToScreen(panX_, panY_, sx, sy);
@@ -957,6 +1060,12 @@ void ReaderScreen::render(AeroRenderer& renderer, const AppSettings& settings, c
                                   24, {220, 80, 80, 255}, true, TextAlign::Center);
             }
         }
+    }
+
+    // Optional warm light / blue-light filter
+    if (settings.warmthPercent > 0) {
+        uint8_t wa = static_cast<uint8_t>(std::clamp(settings.warmthPercent, 0, 70) * 145 / 100);
+        renderer.drawRectFilled({0, 0, LOGICAL_W, LOGICAL_H}, {255, 162, 56, wa});
     }
 
     // Optional software screen dimmer
@@ -994,8 +1103,9 @@ void ReaderScreen::render(AeroRenderer& renderer, const AppSettings& settings, c
 void ReaderScreen::renderHud(AeroRenderer& renderer, const SystemInfo& sys) {
     // Top Aero glass bar
     renderer.drawGlassPanel({ 14, 10, LOGICAL_W - 28, TOP_BAR_H - 8 }, 20, true, false, 0.9f);
-    std::string title = renderer.truncateText(displayTitle_, 700, 23, true);
-    renderer.drawText(title, 36, 26, 23, {248, 253, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
+    int topCY = 10 + (TOP_BAR_H - 8) / 2;
+    std::string title = renderer.truncateText(displayTitle_, 700, 22, true);
+    renderer.drawTextCenteredY(title, 36, topCY, 22, {248, 253, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
 
     int badgeX = 760;
     if (state_.layout == PageLayout::Vertical) {
@@ -1074,6 +1184,8 @@ void ReaderScreen::renderSettingsDrawer(AeroRenderer& renderer, const AppSetting
     rows.push_back({IconId::Sliders, "Zoom", buf});
     std::snprintf(buf, sizeof(buf), "%d%%", settings.dimmerPercent);
     rows.push_back({IconId::Clock, "Atenuador", buf});
+    std::snprintf(buf, sizeof(buf), "%d%%", settings.warmthPercent);
+    rows.push_back({IconId::Palette, "Luz cálida", buf});
 
     if (reflow) {
         std::snprintf(buf, sizeof(buf), "%.0f pt", state_.epubFontSize);
@@ -1102,10 +1214,10 @@ void ReaderScreen::renderSettingsDrawer(AeroRenderer& renderer, const AppSetting
             renderer.drawGlossyBox(rr, 14, {22, 68, 112, 130}, {12, 42, 74, 145}, {150, 225, 255, 80}, 0.5f, false);
         }
         renderer.drawIcon(rows[idx].icon, rr.x + 24, rr.y + rr.h / 2, 18, {250, 254, 255, 240});
-        renderer.drawText(rows[idx].label, rr.x + 44, rr.y + 10, 18, {250, 254, 255, 255}, sel);
-        renderer.drawText(rows[idx].value, rr.x + rr.w - 16, rr.y + 10, 18,
-                          sel ? Color{255, 255, 255, 255} : Color{165, 238, 255, 255},
-                          true, TextAlign::Right);
+        renderer.drawTextCenteredY(rows[idx].label, rr.x + 44, rr.y + rr.h / 2, 17, {250, 254, 255, 255}, sel);
+        renderer.drawTextCenteredY(rows[idx].value, rr.x + rr.w - 16, rr.y + rr.h / 2, 17,
+                                   sel ? Color{255, 255, 255, 255} : Color{165, 238, 255, 255},
+                                   true, TextAlign::Right);
     }
 
     int fx = panel.x + 92;

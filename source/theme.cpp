@@ -48,6 +48,9 @@ static const AeroPalette kAquaCielo = {
     /* starGold        */ { 255, 198, 24, 255 },
     /* bubbleTint      */ { 215, 250, 255, 255 },
     /* divider         */ { 20, 112, 168, 65 },
+    /* isDark          */ false,
+    /* glossScale      */ 1.0f,
+    /* isLiquidGlass   */ false,
 };
 
 static const AeroPalette kAuroraVista = {
@@ -96,6 +99,9 @@ static const AeroPalette kAuroraVista = {
     /* starGold        */ { 255, 204, 38, 255 },
     /* bubbleTint      */ { 175, 252, 255, 255 },
     /* divider         */ { 14, 96, 148, 70 },
+    /* isDark          */ false,
+    /* glossScale      */ 1.0f,
+    /* isLiquidGlass   */ false,
 };
 
 static const AeroPalette kEsmeralda = {
@@ -144,12 +150,171 @@ static const AeroPalette kEsmeralda = {
     /* starGold        */ { 255, 202, 28, 255 },
     /* bubbleTint      */ { 205, 255, 232, 255 },
     /* divider         */ { 18, 128, 92, 65 },
+    /* isDark          */ false,
+    /* glossScale      */ 1.0f,
+    /* isLiquidGlass   */ false,
+};
+
+static const AeroPalette kModoOscuro = {
+    /* bgTop           */ { 10, 13, 20, 255 },
+    /* bgMid           */ { 16, 22, 34, 255 },
+    /* bgHorizon       */ { 24, 34, 52, 255 },
+    /* bgBottom        */ { 8, 11, 16, 255 },
+    /* ribbonA         */ { 68, 132, 245, 72 },
+    /* ribbonB         */ { 124, 92, 238, 60 },
+    /* ribbonC         */ { 180, 214, 255, 42 },
+    /* sunGlow         */ { 78, 148, 255, 68 },
+    /* horizonGlow     */ { 38, 82, 148, 75 },
+
+    /* panelTop        */ { 26, 32, 44, 228 },
+    /* panelBottom     */ { 18, 23, 32, 236 },
+    /* panelBorder     */ { 78, 94, 122, 175 },
+    /* panelInner      */ { 255, 255, 255, 36 },
+
+    /* darkPanelTop    */ { 16, 20, 28, 242 },
+    /* darkPanelBottom */ { 10, 13, 18, 246 },
+    /* darkPanelBorder */ { 92, 118, 158, 190 },
+
+    /* pillTop         */ { 38, 46, 62, 224 },
+    /* pillBottom      */ { 28, 34, 46, 232 },
+    /* pillBorder      */ { 84, 102, 132, 165 },
+
+    /* accentTop       */ { 76, 156, 255, 250 },
+    /* accentBottom    */ { 38, 108, 232, 255 },
+    /* accentBorder    */ { 172, 214, 255, 245 },
+    /* accentGlow      */ { 66, 148, 255, 135 },
+
+    /* cardTop         */ { 30, 36, 49, 232 },
+    /* cardBottom      */ { 22, 27, 38, 238 },
+    /* cardBorder      */ { 72, 86, 112, 165 },
+
+    /* textPrimary     */ { 238, 244, 252, 255 },
+    /* textSecondary   */ { 156, 172, 196, 255 },
+    /* textShadowLight */ { 0, 0, 0, 150 },
+    /* textOnAccent    */ { 255, 255, 255, 255 },
+    /* textOnDark      */ { 242, 247, 255, 255 },
+
+    /* shadow          */ { 0, 0, 0, 145 },
+    /* progressTrack   */ { 255, 255, 255, 34 },
+    /* progressTop     */ { 96, 178, 255, 255 },
+    /* progressBottom  */ { 46, 122, 240, 255 },
+    /* starGold        */ { 255, 206, 56, 255 },
+    /* bubbleTint      */ { 130, 182, 255, 150 },
+    /* divider         */ { 160, 186, 224, 48 },
+    /* isDark          */ true,
+    /* glossScale      */ 0.35f,
+    /* isLiquidGlass   */ false,
+};
+
+static const AeroPalette kMinimalista = {
+    /* bgTop           */ { 242, 244, 248, 255 },
+    /* bgMid           */ { 235, 239, 245, 255 },
+    /* bgHorizon       */ { 229, 234, 242, 255 },
+    /* bgBottom        */ { 222, 228, 237, 255 },
+    /* ribbonA         */ { 188, 206, 236, 42 },
+    /* ribbonB         */ { 202, 212, 228, 36 },
+    /* ribbonC         */ { 255, 255, 255, 65 },
+    /* sunGlow         */ { 255, 255, 255, 110 },
+    /* horizonGlow     */ { 210, 220, 236, 48 },
+
+    /* panelTop        */ { 252, 253, 255, 242 },
+    /* panelBottom     */ { 246, 248, 252, 238 },
+    /* panelBorder     */ { 206, 214, 226, 230 },
+    /* panelInner      */ { 255, 255, 255, 180 },
+
+    /* darkPanelTop    */ { 24, 28, 36, 236 },
+    /* darkPanelBottom */ { 16, 19, 26, 242 },
+    /* darkPanelBorder */ { 112, 126, 148, 190 },
+
+    /* pillTop         */ { 246, 248, 252, 240 },
+    /* pillBottom      */ { 236, 240, 247, 236 },
+    /* pillBorder      */ { 198, 207, 222, 235 },
+
+    /* accentTop       */ { 46, 108, 246, 252 },
+    /* accentBottom    */ { 28, 86, 218, 255 },
+    /* accentBorder    */ { 168, 198, 255, 245 },
+    /* accentGlow      */ { 46, 108, 246, 95 },
+
+    /* cardTop         */ { 255, 255, 255, 246 },
+    /* cardBottom      */ { 248, 250, 253, 242 },
+    /* cardBorder      */ { 210, 218, 230, 235 },
+
+    /* textPrimary     */ { 18, 24, 34, 255 },
+    /* textSecondary   */ { 86, 98, 118, 255 },
+    /* textShadowLight */ { 255, 255, 255, 0 },
+    /* textOnAccent    */ { 255, 255, 255, 255 },
+    /* textOnDark      */ { 246, 249, 253, 255 },
+
+    /* shadow          */ { 16, 28, 48, 42 },
+    /* progressTrack   */ { 28, 44, 72, 34 },
+    /* progressTop     */ { 54, 118, 252, 255 },
+    /* progressBottom  */ { 32, 92, 226, 255 },
+    /* starGold        */ { 242, 178, 18, 255 },
+    /* bubbleTint      */ { 205, 218, 238, 120 },
+    /* divider         */ { 160, 174, 196, 85 },
+    /* isDark          */ false,
+    /* glossScale      */ 0.16f,
+    /* isLiquidGlass   */ false,
+};
+
+static const AeroPalette kLiquidGlass = {
+    /* bgTop           */ { 126, 168, 252, 255 },
+    /* bgMid           */ { 164, 198, 255, 255 },
+    /* bgHorizon       */ { 222, 212, 252, 255 },
+    /* bgBottom        */ { 132, 218, 244, 255 },
+    /* ribbonA         */ { 255, 184, 226, 118 },
+    /* ribbonB         */ { 124, 236, 255, 125 },
+    /* ribbonC         */ { 255, 255, 255, 130 },
+    /* sunGlow         */ { 255, 248, 255, 210 },
+    /* horizonGlow     */ { 168, 244, 232, 135 },
+
+    /* panelTop        */ { 252, 254, 255, 166 },
+    /* panelBottom     */ { 232, 242, 255, 142 },
+    /* panelBorder     */ { 255, 255, 255, 250 },
+    /* panelInner      */ { 255, 255, 255, 215 },
+
+    /* darkPanelTop    */ { 24, 38, 66, 192 },
+    /* darkPanelBottom */ { 16, 26, 48, 206 },
+    /* darkPanelBorder */ { 232, 244, 255, 240 },
+
+    /* pillTop         */ { 254, 255, 255, 178 },
+    /* pillBottom      */ { 234, 244, 255, 152 },
+    /* pillBorder      */ { 255, 255, 255, 246 },
+
+    /* accentTop       */ { 68, 172, 255, 236 },
+    /* accentBottom    */ { 22, 118, 248, 244 },
+    /* accentBorder    */ { 242, 250, 255, 255 },
+    /* accentGlow      */ { 118, 206, 255, 175 },
+
+    /* cardTop         */ { 254, 255, 255, 184 },
+    /* cardBottom      */ { 236, 244, 255, 158 },
+    /* cardBorder      */ { 255, 255, 255, 248 },
+
+    /* textPrimary     */ { 14, 24, 44, 255 },
+    /* textSecondary   */ { 44, 62, 92, 255 },
+    /* textShadowLight */ { 255, 255, 255, 195 },
+    /* textOnAccent    */ { 255, 255, 255, 255 },
+    /* textOnDark      */ { 248, 252, 255, 255 },
+
+    /* shadow          */ { 32, 54, 108, 64 },
+    /* progressTrack   */ { 255, 255, 255, 108 },
+    /* progressTop     */ { 82, 186, 255, 255 },
+    /* progressBottom  */ { 46, 124, 252, 255 },
+    /* starGold        */ { 255, 196, 28, 255 },
+    /* bubbleTint      */ { 248, 252, 255, 235 },
+    /* divider         */ { 255, 255, 255, 125 },
+    /* isDark          */ false,
+    /* glossScale      */ 1.15f,
+    /* isLiquidGlass   */ true,
 };
 
 const AeroPalette& getAeroPalette(AeroThemeId id) {
     switch (id) {
         case AeroThemeId::AuroraVista: return kAuroraVista;
         case AeroThemeId::Esmeralda:   return kEsmeralda;
+        case AeroThemeId::ModoOscuro:  return kModoOscuro;
+        case AeroThemeId::Minimalista: return kMinimalista;
+        case AeroThemeId::LiquidGlass: return kLiquidGlass;
         case AeroThemeId::AquaCielo:
         default:                       return kAquaCielo;
     }

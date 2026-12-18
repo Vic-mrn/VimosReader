@@ -23,7 +23,8 @@ public:
     std::string author() const override { return author_; }
     std::string lastError() const override { return lastError_; }
 
-    void layout(float width, float height, float fontSize, int margin, float lineHeight) override;
+    void layout(float width, float height, float fontSize, int margin, float lineHeight,
+                const std::string& customFontPath = "") override;
     bool pageSize(int index, float& outW, float& outH) override;
     bool renderPage(int index, float scale, int maxDim, RenderedPage& out) override;
     std::vector<TocEntry> outline() override;

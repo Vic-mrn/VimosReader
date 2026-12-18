@@ -6,6 +6,16 @@
 
 namespace vimo {
 
+static std::string g_customEpubFontPath;
+
+static fz_font* vimoLoadSystemFont(fz_context* ctx, const char* name, int /*bold*/, int /*italic*/, int /*needs_exact_metrics*/) {
+    if (!name || g_customEpubFontPath.empty()) return nullptr;
+    if (std::strcmp(name, "VimoUserFont") == 0) {
+        return fz_new_font_from_file(ctx, nullptr, g_customEpubFontPath.c_str(), 0, 0);
+    }
+    return nullptr;
+}
+
 MuPdfDocument::MuPdfDocument(BookFormat fmt) : format_(fmt) {}
 
 MuPdfDocument::~MuPdfDocument() {
@@ -43,6 +53,7 @@ bool MuPdfDocument::open(const std::string& path, bool lowMemoryMode) {
     fz_var(ok);
 
     fz_try(ctx_) {
+        fz_install_load_system_font_funcs(ctx_, vimoLoadSystemFont, nullptr, nullptr);
         fz_register_document_handlers(ctx_);
         doc_ = fz_open_document(ctx_, cpath);
         if (doc_) {
@@ -90,7 +101,8 @@ void MuPdfDocument::loadMetadata() {
     }
 }
 
-void MuPdfDocument::layout(float width, float height, float fontSize, int margin, float lineHeight) {
+void MuPdfDocument::layout(float width, float height, float fontSize, int margin, float lineHeight,
+                           const std::string& customFontPath) {
     if (!ctx_ || !doc_ || !reflowable_) return;
     width = std::clamp(width, 280.0f, 1800.0f);
     height = std::clamp(height, 280.0f, 1800.0f);
@@ -98,11 +110,22 @@ void MuPdfDocument::layout(float width, float height, float fontSize, int margin
     margin = std::clamp(margin, 4, 120);
     lineHeight = std::clamp(lineHeight, 1.05f, 2.4f);
 
-    char css[384];
-    std::snprintf(css, sizeof(css),
-                  "body { margin: %dpx %dpx %dpx %dpx !important; line-height: %.2f !important; } "
-                  "p { line-height: %.2f !important; }",
-                  margin, margin, margin, margin, lineHeight, lineHeight);
+    g_customEpubFontPath = customFontPath;
+
+    char css[768];
+    if (!customFontPath.empty()) {
+        std::snprintf(css, sizeof(css),
+                      "@font-face { font-family: 'VimoUserFont'; src: local('VimoUserFont'); } "
+                      "body, p, div, span, li { font-family: 'VimoUserFont', serif !important; } "
+                      "body { margin: %dpx %dpx %dpx %dpx !important; line-height: %.2f !important; } "
+                      "p { line-height: %.2f !important; }",
+                      margin, margin, margin, margin, lineHeight, lineHeight);
+    } else {
+        std::snprintf(css, sizeof(css),
+                      "body { margin: %dpx %dpx %dpx %dpx !important; line-height: %.2f !important; } "
+                      "p { line-height: %.2f !important; }",
+                      margin, margin, margin, margin, lineHeight, lineHeight);
+    }
 
     fz_try(ctx_) {
         fz_set_user_css(ctx_, css);

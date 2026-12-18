@@ -24,6 +24,7 @@ void ConfigStore::ensureDirectories() const {
     makeDirSafe(DEFAULT_BOOKS);
     makeDirSafe(ALT_BOOKS);
     makeDirSafe(COVERS_DIR);
+    makeDirSafe(FONTS_DIR);
 }
 
 int64_t ConfigStore::currentTimestamp() {
@@ -81,11 +82,25 @@ bool ConfigStore::load() {
         settings.defaultEpubFontSize = std::clamp(s->getFloat("defaultEpubFontSize", 18.0f), 11.0f, 38.0f);
         settings.defaultEpubMargin = std::clamp(s->getInt("defaultEpubMargin", 28), 8, 96);
         settings.defaultEpubLineHeight = std::clamp(s->getFloat("defaultEpubLineHeight", 1.45f), 1.1f, 2.2f);
+        settings.epubFontFile = s->getString("epubFontFile");
         settings.dimmerPercent = std::clamp(s->getInt("dimmerPercent", 0), 0, 75);
+        settings.warmthPercent = std::clamp(s->getInt("warmthPercent", 0), 0, 70);
+        settings.verticalScrollSpeed = std::clamp(s->getInt("verticalScrollSpeed", 700), 400, 1200);
+        {
+            int gap = s->getInt("verticalPageGap", 12);
+            settings.verticalPageGap = std::clamp(gap, 0, 40);
+        }
+        settings.keepAwake = s->getBool("keepAwake", true);
+        settings.invertLR = s->getBool("invertLR", false);
+        settings.invertVerticalControls = s->getBool("invertVerticalControls", false);
         settings.showStatusBarInReader = s->getBool("showStatusBarInReader", true);
         settings.animateBubbles = s->getBool("animateBubbles", true);
         settings.defaultMangaForComics = s->getBool("defaultMangaForComics", false);
         settings.touchZonesEnabled = s->getBool("touchZonesEnabled", true);
+        settings.rememberLastTab = s->getBool("rememberLastTab", true);
+        settings.lastTab = std::clamp(s->getInt("lastTab", 0), 0, static_cast<int>(LibraryTab::Settings) - 1);
+        settings.autoOpenLastBook = s->getBool("autoOpenLastBook", false);
+        settings.lastBookPath = s->getString("lastBookPath");
     }
 
     books.clear();
@@ -145,11 +160,22 @@ bool ConfigStore::save() const {
     s.set("defaultEpubFontSize", JsonValue(settings.defaultEpubFontSize));
     s.set("defaultEpubMargin", JsonValue(settings.defaultEpubMargin));
     s.set("defaultEpubLineHeight", JsonValue(settings.defaultEpubLineHeight));
+    s.set("epubFontFile", JsonValue(settings.epubFontFile));
     s.set("dimmerPercent", JsonValue(settings.dimmerPercent));
+    s.set("warmthPercent", JsonValue(settings.warmthPercent));
+    s.set("verticalScrollSpeed", JsonValue(settings.verticalScrollSpeed));
+    s.set("verticalPageGap", JsonValue(settings.verticalPageGap));
+    s.set("keepAwake", JsonValue(settings.keepAwake));
+    s.set("invertLR", JsonValue(settings.invertLR));
+    s.set("invertVerticalControls", JsonValue(settings.invertVerticalControls));
     s.set("showStatusBarInReader", JsonValue(settings.showStatusBarInReader));
     s.set("animateBubbles", JsonValue(settings.animateBubbles));
     s.set("defaultMangaForComics", JsonValue(settings.defaultMangaForComics));
     s.set("touchZonesEnabled", JsonValue(settings.touchZonesEnabled));
+    s.set("rememberLastTab", JsonValue(settings.rememberLastTab));
+    s.set("lastTab", JsonValue(settings.lastTab));
+    s.set("autoOpenLastBook", JsonValue(settings.autoOpenLastBook));
+    s.set("lastBookPath", JsonValue(settings.lastBookPath));
     root.set("settings", std::move(s));
 
     JsonValue arr = JsonValue::makeArray();

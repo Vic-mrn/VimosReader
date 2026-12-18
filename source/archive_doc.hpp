@@ -27,7 +27,7 @@ public:
     std::string author() const override { return ""; }
     std::string lastError() const override { return lastError_; }
 
-    void layout(float, float, float, int, float) override {}
+    void layout(float, float, float, int, float, const std::string& = "") override {}
     bool pageSize(int index, float& outW, float& outH) override;
     bool renderPage(int index, float scale, int maxDim, RenderedPage& out) override;
     std::vector<TocEntry> outline() override;
