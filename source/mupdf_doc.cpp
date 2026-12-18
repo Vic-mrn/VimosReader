@@ -51,7 +51,7 @@ bool MuPdfDocument::open(const std::string& path, bool lowMemoryMode) {
             }
             reflowable_ = (fz_is_document_reflowable(ctx_, doc_) != 0);
             if (reflowable_) {
-                fz_layout_document(ctx_, 640.0f, 880.0f, 18.0f);
+                fz_layout_document(ctx_, doc_, 640.0f, 880.0f, 18.0f);
             }
             pageCount_ = fz_count_pages(ctx_, doc_);
             ok = (pageCount_ > 0);
@@ -107,7 +107,7 @@ void MuPdfDocument::layout(float width, float height, float fontSize, int margin
     fz_try(ctx_) {
         fz_set_user_css(ctx_, css);
         fz_set_use_document_css(ctx_, 1);
-        fz_layout_document(ctx_, width, height, fontSize);
+        fz_layout_document(ctx_, doc_, width, height, fontSize);
         pageCount_ = fz_count_pages(ctx_, doc_);
     }
     fz_catch(ctx_) {
