@@ -16,17 +16,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install build dependencies
+      - name: Install host build tools and inspect preinstalled Switch portlibs
         run: |
           apt-get update
           apt-get install -y --no-install-recommends make python3 python3-pil pkg-config
-          dkp-pacman -Syu --noconfirm \
-            switch-pkg-config \
-            switch-sdl2 \
-            switch-sdl2_image \
-            switch-sdl2_ttf \
-            switch-libarchive \
-            switch-mupdf
+          echo "=== Preinstalled Switch packages ==="
+          dkp-pacman -Q | grep -iE 'switch-|mupdf|archive|sdl|pkg|libnx|devkit' || true
+          echo "=== Missing required packages ==="
+          MISSING=""
+          for pkg in switch-pkg-config switch-sdl2 switch-sdl2_image switch-sdl2_ttf switch-libarchive switch-mupdf; do
+            if ! dkp-pacman -Q "$pkg" >/dev/null 2>&1; then
+              echo "MISSING: $pkg"
+              MISSING="$MISSING $pkg"
+            fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "Attempting to install missing packages:$MISSING"
+            dkp-pacman -Sy --noconfirm $MISSING
+          fi
 
       - name: Generate baseline 256x256 icon.jpg
         run: python3 scripts/make_icon.py
