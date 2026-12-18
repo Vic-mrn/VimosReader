@@ -669,40 +669,39 @@ void App::renderFooter(bool isSettings) {
     renderer_.drawGlassPanel(bar, 18, false, true, 0.9f);
 
     struct Hint { const char* key; const char* text; };
-    std::vector<Hint> hints;
-    if (isSettings) {
-        hints = {
-            {"ZL/ZR", "Sección"},
-            {"◀▶", "Cambiar"},
-            {"A", "Aplicar"},
-            {"L/R", "Pestañas"},
-            {"B", "Volver"},
-        };
-    } else {
-        hints = {
-            {"A", "Abrir"},
-            {"Y", "Fav"},
-            {"X", "Ajustes"},
-            {"L/R", "Pestañas"},
-            {"ZL", "Vista"},
-            {"ZR", "Orden"},
-            {"+", "Salir"},
-        };
-    }
+    static constexpr Hint kSettingsHints[] = {
+        {"ZL/ZR", "Sección"},
+        {"◀▶", "Cambiar"},
+        {"A", "Aplicar"},
+        {"L/R", "Pestañas"},
+        {"B", "Volver"},
+    };
+    static constexpr Hint kLibraryHints[] = {
+        {"A", "Abrir"},
+        {"Y", "Fav"},
+        {"X", "Ajustes"},
+        {"L/R", "Pestañas"},
+        {"ZL", "Vista"},
+        {"ZR", "Orden"},
+        {"+", "Salir"},
+    };
+    const Hint* hints = isSettings ? kSettingsHints : kLibraryHints;
+    const size_t hintCount = isSettings ? (sizeof(kSettingsHints) / sizeof(Hint))
+                                        : (sizeof(kLibraryHints) / sizeof(Hint));
 
     int totalW = 0;
     const int itemGap = 24;
-    for (size_t i = 0; i < hints.size(); ++i) {
+    for (size_t i = 0; i < hintCount; ++i) {
         int len = static_cast<int>(std::strlen(hints[i].key));
         int gw = (len <= 1) ? 24 : std::max(28, renderer_.measureTextWidth(hints[i].key, 12, true) + 14);
         int tw = renderer_.measureTextWidth(hints[i].text, 15, true);
         totalW += gw + 7 + tw;
-        if (i + 1 < hints.size()) totalW += itemGap;
+        if (i + 1 < hintCount) totalW += itemGap;
     }
 
     int x = (LOGICAL_W - totalW) / 2;
     int cy = bar.y + bar.h / 2;
-    for (size_t i = 0; i < hints.size(); ++i) {
+    for (size_t i = 0; i < hintCount; ++i) {
         x += renderer_.drawButtonGlyph(x, cy, hints[i].key, false) + 7;
         renderer_.drawText(hints[i].text, x, cy - 9, 15, p.textPrimary, true, TextAlign::Left, true, p.textShadowLight);
         x += renderer_.measureTextWidth(hints[i].text, 15, true) + itemGap;

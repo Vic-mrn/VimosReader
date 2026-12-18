@@ -855,47 +855,10 @@ ReaderAction ReaderScreen::update(float dt, const InputState& in, ConfigStore& c
         if (state_.page + step < state_.totalPages) {
             getOrRenderPage(state_.page + step, renderer);
         }
-        if (state_.layout == PageLayout::Vertical) {
-            normalizeVerticalScroll();
-            int vw = LOGICAL_W, vh = LOGICAL_H;
-            computeViewportSize(vw, vh);
-
-            int anchorW = 0, anchorH = 0;
-            computePageFittedSize(state_.page, anchorW, anchorH);
-            float maxX = std::max(0.0f, (static_cast<float>(anchorW) - static_cast<float>(vw)) * 0.5f);
-            panX_ = std::clamp(panX_, -maxX, maxX);
-
-            float halfH = static_cast<float>(vh) * 0.5f;
-            float curTop = -halfH - verticalOffset_;
-
-            // Draw preceding page edge if visible
-            if (curTop > -halfH && state_.page > 0) {
-                CachedPage* prev = getOrRenderPage(state_.page - 1, renderer);
-                int pw = 0, ph = 0;
-                if (prev) computeFittedRect(prev->w, prev->h, pw, ph);
-                else computePageFittedSize(state_.page - 1, pw, ph);
-                float cy = curTop - static_cast<float>(VERTICAL_GAP) - ph * 0.5f;
-                int sx, sy;
-                pageOffsetToScreen(panX_, cy, sx, sy);
-                drawPageRotated(prev, LOGICAL_W / 2 + sx, LOGICAL_H / 2 + sy, pw, ph);
-            }
-
-            // Draw visible stacked pages
-            for (int pIdx = state_.page; pIdx < state_.totalPages && curTop < halfH + 32.0f; ++pIdx) {
-                CachedPage* cp = getOrRenderPage(pIdx, renderer);
-                int dw = 0, dh = 0;
-                if (cp) computeFittedRect(cp->w, cp->h, dw, dh);
-                else computePageFittedSize(pIdx, dw, dh);
-                float cy = curTop + dh * 0.5f;
-                int sx, sy;
-                pageOffsetToScreen(panX_, cy, sx, sy);
-                if (cp) {
-                    drawPageRotated(cp, LOGICAL_W / 2 + sx, LOGICAL_H / 2 + sy, dw, dh);
-                }
-                curTop += static_cast<float>(dh + VERTICAL_GAP);
-            }
-        } else if (state_.layout == PageLayout::Double && state_.page + 1 < state_.totalPages) {
+        if (state_.layout == PageLayout::Double && state_.page + 1 < state_.totalPages) {
             getOrRenderPage(state_.page + 1, renderer);
+        } else if (state_.layout == PageLayout::Vertical && !lowMem_ && state_.page + 2 < state_.totalPages) {
+            getOrRenderPage(state_.page + 2, renderer);
         }
     }
 
