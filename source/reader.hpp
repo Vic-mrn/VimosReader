@@ -62,6 +62,7 @@ private:
 
     std::vector<TocEntry> toc_;
     std::unordered_map<int, CachedPage> pageCache_;
+    std::unordered_map<int, std::pair<float, float>> pageDims_;
     uint64_t frameTick_ = 0;
     int layoutEpoch_ = 0;
     bool needPreload_ = false;
@@ -70,6 +71,7 @@ private:
     float zoom_ = 1.0f;
     float panX_ = 0.0f;
     float panY_ = 0.0f;
+    float verticalOffset_ = 0.0f;
     bool scrubbing_ = false;
 
     // UI state
@@ -94,6 +96,10 @@ private:
     float computeRenderScale(int pageIndex) const;
     void computeViewportSize(int& vw, int& vh) const;
     void computeFittedRect(int texW, int texH, int& outW, int& outH) const;
+    void computePageFittedSize(int pageIndex, int& outW, int& outH);
+    void normalizeVerticalScroll();
+    void scrollVerticalBy(float deltaY);
+    void cyclePageLayout();
     void clampPan(int contentW, int contentH);
 
     void goToPage(int page);

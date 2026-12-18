@@ -13,7 +13,15 @@ namespace fs = std::filesystem;
 
 static constexpr int TOP_BAR_H = 74;
 static constexpr int BOT_BAR_H = 118;
+static constexpr int VERTICAL_GAP = 12;
 static constexpr Rect SCRUB_RECT = { 120, LOGICAL_H - 96, LOGICAL_W - 240, 22 };
+
+static constexpr Rect HUD_BTN_TOC    = { 32, LOGICAL_H - 58, 168, 40 };
+static constexpr Rect HUD_BTN_BM     = { 212, LOGICAL_H - 58, 176, 40 };
+static constexpr Rect HUD_BTN_LAYOUT = { 400, LOGICAL_H - 58, 170, 40 };
+static constexpr Rect HUD_BTN_ROT    = { 582, LOGICAL_H - 58, 162, 40 };
+static constexpr Rect HUD_BTN_SET    = { 756, LOGICAL_H - 58, 172, 40 };
+static constexpr Rect HUD_BTN_CLOSE  = { LOGICAL_W - 188, LOGICAL_H - 58, 156, 40 };
 
 bool ReaderScreen::consumeToast(std::string& out) {
     if (toast_.empty()) return false;
@@ -34,7 +42,9 @@ void ReaderScreen::clearPageCache() {
 }
 
 void ReaderScreen::prunePageCache() {
-    size_t maxPages = lowMem_ ? 3 : 6;
+    size_t maxPages = (state_.layout == PageLayout::Vertical)
+        ? (lowMem_ ? 5 : 9)
+        : (lowMem_ ? 3 : 6);
     if (pageCache_.size() <= maxPages) return;
     std::vector<std::pair<uint64_t, int>> order;
     order.reserve(pageCache_.size());
@@ -76,8 +86,8 @@ void ReaderScreen::applyReflowLayout(bool preserveRatio) {
     float pageW = (state_.layout == PageLayout::Double) ? (vw * 0.48f) : static_cast<float>(vw);
     float pageH = static_cast<float>(vh);
     if (state_.rotation == 0 || state_.rotation == 180) {
-        // Keep comfortable reading column width in landscape single-page mode
-        if (state_.layout == PageLayout::Single) {
+        // Keep comfortable reading column width in landscape non-double mode
+        if (state_.layout != PageLayout::Double) {
             pageW = std::min(pageW, 820.0f);
         }
     }
@@ -91,6 +101,8 @@ void ReaderScreen::applyReflowLayout(bool preserveRatio) {
         state_.page = std::clamp(state_.page, 0, state_.totalPages - 1);
     }
     ++layoutEpoch_;
+    pageDims_.clear();
+    verticalOffset_ = 0.0f;
     clearPageCache();
     toc_ = doc_->outline();
     needPreload_ = true;
@@ -152,6 +164,8 @@ void ReaderScreen::close(ConfigStore& config) {
         config.save();
     }
     clearPageCache();
+    pageDims_.clear();
+    verticalOffset_ = 0.0f;
     doc_.reset();
     toc_.clear();
     path_.clear();
@@ -164,15 +178,17 @@ void ReaderScreen::resetView() {
     zoom_ = 1.0f;
     panX_ = 0.0f;
     panY_ = 0.0f;
+    verticalOffset_ = 0.0f;
 }
 
 void ReaderScreen::goToPage(int page) {
     if (!doc_ || state_.totalPages <= 0) return;
     int clamped = std::clamp(page, 0, state_.totalPages - 1);
-    if (clamped != state_.page) {
+    if (clamped != state_.page || verticalOffset_ != 0.0f) {
         state_.page = clamped;
         panX_ = 0.0f;
         panY_ = 0.0f;
+        verticalOffset_ = 0.0f;
         stateDirty_ = true;
         needPreload_ = true;
     }
@@ -283,11 +299,106 @@ ReaderScreen::CachedPage* ReaderScreen::getOrRenderPage(int pageIndex, AeroRende
     SDL_Texture* tex = renderer.createTextureFromRGBA(rp.rgba.data(), rp.width, rp.height);
     if (!tex) return nullptr;
 
+    pageDims_[pageIndex] = { static_cast<float>(rp.width), static_cast<float>(rp.height) };
     auto res = pageCache_.emplace(pageIndex, CachedPage{
         tex, rp.width, rp.height, bucket, state_.readingTheme, layoutEpoch_, frameTick_
     });
     prunePageCache();
     return &res.first->second;
+}
+
+void ReaderScreen::computePageFittedSize(int pageIndex, int& outW, int& outH) {
+    auto it = pageCache_.find(pageIndex);
+    if (it != pageCache_.end() && it->second.w > 0 && it->second.h > 0) {
+        computeFittedRect(it->second.w, it->second.h, outW, outH);
+        return;
+    }
+    auto dit = pageDims_.find(pageIndex);
+    if (dit != pageDims_.end()) {
+        computeFittedRect(static_cast<int>(dit->second.first),
+                          static_cast<int>(dit->second.second), outW, outH);
+        return;
+    }
+    float pw = 600.0f, ph = 800.0f;
+    if (doc_) doc_->pageSize(pageIndex, pw, ph);
+    if (pw < 1.0f) pw = 600.0f;
+    if (ph < 1.0f) ph = 800.0f;
+    pageDims_[pageIndex] = { pw, ph };
+    computeFittedRect(static_cast<int>(pw), static_cast<int>(ph), outW, outH);
+}
+
+void ReaderScreen::normalizeVerticalScroll() {
+    if (!doc_ || state_.totalPages <= 0) {
+        verticalOffset_ = 0.0f;
+        return;
+    }
+    int vw = LOGICAL_W, vh = LOGICAL_H;
+    computeViewportSize(vw, vh);
+
+    while (state_.page + 1 < state_.totalPages) {
+        int cw = 0, ch = 0;
+        computePageFittedSize(state_.page, cw, ch);
+        float span = static_cast<float>(ch + VERTICAL_GAP);
+        if (verticalOffset_ >= span) {
+            verticalOffset_ -= span;
+            ++state_.page;
+            stateDirty_ = true;
+            needPreload_ = true;
+        } else {
+            break;
+        }
+    }
+
+    while (verticalOffset_ < 0.0f && state_.page > 0) {
+        --state_.page;
+        int pw = 0, ph = 0;
+        computePageFittedSize(state_.page, pw, ph);
+        verticalOffset_ += static_cast<float>(ph + VERTICAL_GAP);
+        stateDirty_ = true;
+        needPreload_ = true;
+    }
+
+    if (state_.page == 0 && verticalOffset_ < 0.0f) {
+        verticalOffset_ = 0.0f;
+    }
+
+    // Clamp so we don't scroll past the end of the final page
+    float remH = 0.0f;
+    bool hitEnd = false;
+    for (int p = state_.page; p < state_.totalPages; ++p) {
+        int cw = 0, ch = 0;
+        computePageFittedSize(p, cw, ch);
+        remH += static_cast<float>(ch);
+        if (p + 1 < state_.totalPages) remH += static_cast<float>(VERTICAL_GAP);
+        if (p + 1 == state_.totalPages) {
+            hitEnd = true;
+            break;
+        }
+        if (remH >= verticalOffset_ + static_cast<float>(vh) + 64.0f) break;
+    }
+    if (hitEnd) {
+        float maxOff = std::max(0.0f, remH - static_cast<float>(vh));
+        if (verticalOffset_ > maxOff) verticalOffset_ = maxOff;
+    }
+}
+
+void ReaderScreen::scrollVerticalBy(float deltaY) {
+    if (!doc_ || state_.totalPages <= 0) return;
+    verticalOffset_ += deltaY;
+    normalizeVerticalScroll();
+}
+
+void ReaderScreen::cyclePageLayout() {
+    int n = static_cast<int>(PageLayout::Count);
+    state_.layout = static_cast<PageLayout>((static_cast<int>(state_.layout) + 1) % n);
+    resetView();
+    if (doc_ && doc_->isReflowable()) {
+        applyReflowLayout(true);
+    } else {
+        needPreload_ = true;
+    }
+    stateDirty_ = true;
+    setToast(std::string("Vista: ") + pageLayoutName(state_.layout));
 }
 
 void ReaderScreen::computeFittedRect(int texW, int texH, int& outW, int& outH) const {
@@ -601,18 +712,14 @@ ReaderAction ReaderScreen::update(float dt, const InputState& in, ConfigStore& c
         }
 
         if (in.tapped) {
-            Rect btnToc{ 48, LOGICAL_H - 58, 180, 42 };
-            Rect btnBm{ 244, LOGICAL_H - 58, 210, 42 };
-            Rect btnRot{ 470, LOGICAL_H - 58, 170, 42 };
-            Rect btnSet{ 656, LOGICAL_H - 58, 200, 42 };
-            Rect btnClose{ LOGICAL_W - 220, LOGICAL_H - 58, 172, 42 };
             Rect btnStar{ LOGICAL_W - 255, 16, 44, 42 };
 
-            if (btnToc.contains(in.touchX, in.touchY)) { drawer_ = ReaderDrawer::Toc; return ReaderAction::None; }
-            if (btnBm.contains(in.touchX, in.touchY)) { drawer_ = ReaderDrawer::Bookmarks; return ReaderAction::None; }
-            if (btnRot.contains(in.touchX, in.touchY)) { rotateNext(); return ReaderAction::None; }
-            if (btnSet.contains(in.touchX, in.touchY)) { drawer_ = ReaderDrawer::Settings; return ReaderAction::None; }
-            if (btnClose.contains(in.touchX, in.touchY)) { return ReaderAction::Close; }
+            if (HUD_BTN_TOC.contains(in.touchX, in.touchY)) { drawer_ = ReaderDrawer::Toc; return ReaderAction::None; }
+            if (HUD_BTN_BM.contains(in.touchX, in.touchY)) { drawer_ = ReaderDrawer::Bookmarks; return ReaderAction::None; }
+            if (HUD_BTN_LAYOUT.contains(in.touchX, in.touchY)) { cyclePageLayout(); return ReaderAction::None; }
+            if (HUD_BTN_ROT.contains(in.touchX, in.touchY)) { rotateNext(); return ReaderAction::None; }
+            if (HUD_BTN_SET.contains(in.touchX, in.touchY)) { drawer_ = ReaderDrawer::Settings; return ReaderAction::None; }
+            if (HUD_BTN_CLOSE.contains(in.touchX, in.touchY)) { return ReaderAction::Close; }
             if (btnStar.contains(in.touchX, in.touchY)) {
                 toggleBookmarkHere();
                 syncStateToConfig(config);
@@ -626,10 +733,16 @@ ReaderAction ReaderScreen::update(float dt, const InputState& in, ConfigStore& c
         }
     }
 
+    int vw = LOGICAL_W, vh = LOGICAL_H;
+    computeViewportSize(vw, vh);
+
     // When HUD is visible, L/R open TOC/Bookmarks for effortless controller-only access
     if (hudVisible_) {
         if (in.isDown(Button::L)) { drawer_ = ReaderDrawer::Toc; return ReaderAction::None; }
         if (in.isDown(Button::R)) { drawer_ = ReaderDrawer::Bookmarks; return ReaderAction::None; }
+    } else if (state_.layout == PageLayout::Vertical) {
+        if (in.isDown(Button::R)) scrollVerticalBy(static_cast<float>(vh) * 0.82f);
+        if (in.isDown(Button::L)) scrollVerticalBy(-static_cast<float>(vh) * 0.82f);
     } else {
         // L/R page stepping when reading
         int rtlStep = state_.mangaMode ? -1 : 1;
@@ -637,51 +750,101 @@ ReaderAction ReaderScreen::update(float dt, const InputState& in, ConfigStore& c
         if (in.isDown(Button::L)) stepPage(-rtlStep);
     }
 
-    int rtl = state_.mangaMode ? -1 : 1;
+    if (state_.layout == PageLayout::Vertical) {
+        float scrollSpeed = 680.0f * dt;
+        float sx = (in.rightX + in.leftX) * scrollSpeed;
+        float sy = (in.rightY + in.leftY) * scrollSpeed;
 
-    // Rotation-aware directional navigation
-    int navX = 0, navY = 0;
-    if (in.isDown(Button::Right) || in.swipeDirX < 0) navX += 1;
-    if (in.isDown(Button::Left)  || in.swipeDirX > 0) navX -= 1;
-    if (in.isDown(Button::Down)  || in.swipeDirY < 0) navY += 1;
-    if (in.isDown(Button::Up)    || in.swipeDirY > 0) navY -= 1;
+        if (in.isHeld(Button::Right)) sx += scrollSpeed;
+        if (in.isHeld(Button::Left))  sx -= scrollSpeed;
+        if (in.isHeld(Button::Down))  sy += scrollSpeed;
+        if (in.isHeld(Button::Up))    sy -= scrollSpeed;
 
-    int pageDir = 0;
-    if (state_.rotation == 0)        pageDir = (navX != 0) ? navX : 0;
-    else if (state_.rotation == 90)  pageDir = (navY != 0) ? navY : 0;
-    else if (state_.rotation == 180) pageDir = (navX != 0) ? -navX : 0;
-    else if (state_.rotation == 270) pageDir = (navY != 0) ? -navY : 0;
+        if (in.touching && !hudVisible_ && !in.pinching) {
+            sx -= static_cast<float>(in.touchDeltaX);
+            sy -= static_cast<float>(in.touchDeltaY);
+        }
 
-    // Smooth panning via right stick (or touch drag when zoomed)
-    bool zoomedOrOverflow = (zoom_ > 1.02f || state_.fitMode == FitMode::FitWidth ||
-                             state_.fitMode == FitMode::FitHeight || state_.fitMode == FitMode::Original);
-    float panSpeed = 620.0f * dt;
-    float sx = in.rightX * panSpeed + (zoomedOrOverflow ? in.leftX * panSpeed : 0.0f);
-    float sy = in.rightY * panSpeed + (zoomedOrOverflow ? in.leftY * panSpeed : 0.0f);
+        float pageDx = 0.0f, pageDy = 0.0f;
+        if (state_.rotation == 0)        { pageDx = sx;  pageDy = sy;  }
+        else if (state_.rotation == 90)  { pageDx = sy;  pageDy = -sx; }
+        else if (state_.rotation == 180) { pageDx = -sx; pageDy = -sy; }
+        else                             { pageDx = -sy; pageDy = sx;  }
 
-    if (zoomedOrOverflow && in.touching && !hudVisible_) {
-        sx -= static_cast<float>(in.touchDeltaX);
-        sy -= static_cast<float>(in.touchDeltaY);
-    }
+        panX_ -= pageDx;
+        if (std::fabs(pageDy) > 0.01f) {
+            scrollVerticalBy(pageDy);
+        }
 
-    // Rotate pan vector into page space
-    if (state_.rotation == 0)        { panX_ -= sx; panY_ -= sy; }
-    else if (state_.rotation == 90)  { panX_ -= sy; panY_ += sx; }
-    else if (state_.rotation == 180) { panX_ += sx; panY_ += sy; }
-    else if (state_.rotation == 270) { panX_ += sy; panY_ -= sx; }
+        int cw = 0, ch = 0;
+        computePageFittedSize(state_.page, cw, ch);
+        float maxX = std::max(0.0f, (static_cast<float>(cw) - static_cast<float>(vw)) * 0.5f);
+        panX_ = std::clamp(panX_, -maxX, maxX);
 
-    if (pageDir != 0 && !(zoomedOrOverflow && (in.swipeDirX != 0 || in.swipeDirY != 0))) {
-        stepPage(pageDir * rtl);
-    }
+        if (!hudVisible_ && in.tapped && config.settings.touchZonesEnabled) {
+            float rx = static_cast<float>(in.touchX - LOGICAL_W / 2);
+            float ry = static_cast<float>(in.touchY - LOGICAL_H / 2);
+            float py = 0.0f;
+            if (state_.rotation == 0)        py = ry;
+            else if (state_.rotation == 90)  py = -rx;
+            else if (state_.rotation == 180) py = -ry;
+            else                             py = rx;
+            float normY = py / std::max(1.0f, static_cast<float>(vh));
+            if (normY < -0.24f) {
+                scrollVerticalBy(-static_cast<float>(vh) * 0.78f);
+            } else if (normY > 0.24f) {
+                scrollVerticalBy(static_cast<float>(vh) * 0.78f);
+            } else {
+                hudVisible_ = true;
+            }
+        }
+    } else {
+        int rtl = state_.mangaMode ? -1 : 1;
 
-    // Touch tap zones when HUD is hidden
-    if (!hudVisible_ && in.tapped && config.settings.touchZonesEnabled) {
-        if (in.touchX < LOGICAL_W * 0.28f) {
-            stepPage(-rtl);
-        } else if (in.touchX > LOGICAL_W * 0.72f) {
-            stepPage(rtl);
-        } else {
-            hudVisible_ = true;
+        // Rotation-aware directional navigation
+        int navX = 0, navY = 0;
+        if (in.isDown(Button::Right) || in.swipeDirX < 0) navX += 1;
+        if (in.isDown(Button::Left)  || in.swipeDirX > 0) navX -= 1;
+        if (in.isDown(Button::Down)  || in.swipeDirY < 0) navY += 1;
+        if (in.isDown(Button::Up)    || in.swipeDirY > 0) navY -= 1;
+
+        int pageDir = 0;
+        if (state_.rotation == 0)        pageDir = (navX != 0) ? navX : 0;
+        else if (state_.rotation == 90)  pageDir = (navY != 0) ? navY : 0;
+        else if (state_.rotation == 180) pageDir = (navX != 0) ? -navX : 0;
+        else if (state_.rotation == 270) pageDir = (navY != 0) ? -navY : 0;
+
+        // Smooth panning via right stick (or touch drag when zoomed)
+        bool zoomedOrOverflow = (zoom_ > 1.02f || state_.fitMode == FitMode::FitWidth ||
+                                 state_.fitMode == FitMode::FitHeight || state_.fitMode == FitMode::Original);
+        float panSpeed = 620.0f * dt;
+        float sx = in.rightX * panSpeed + (zoomedOrOverflow ? in.leftX * panSpeed : 0.0f);
+        float sy = in.rightY * panSpeed + (zoomedOrOverflow ? in.leftY * panSpeed : 0.0f);
+
+        if (zoomedOrOverflow && in.touching && !hudVisible_) {
+            sx -= static_cast<float>(in.touchDeltaX);
+            sy -= static_cast<float>(in.touchDeltaY);
+        }
+
+        // Rotate pan vector into page space
+        if (state_.rotation == 0)        { panX_ -= sx; panY_ -= sy; }
+        else if (state_.rotation == 90)  { panX_ -= sy; panY_ += sx; }
+        else if (state_.rotation == 180) { panX_ += sx; panY_ += sy; }
+        else if (state_.rotation == 270) { panX_ += sy; panY_ -= sx; }
+
+        if (pageDir != 0 && !(zoomedOrOverflow && (in.swipeDirX != 0 || in.swipeDirY != 0))) {
+            stepPage(pageDir * rtl);
+        }
+
+        // Touch tap zones when HUD is hidden
+        if (!hudVisible_ && in.tapped && config.settings.touchZonesEnabled) {
+            if (in.touchX < LOGICAL_W * 0.28f) {
+                stepPage(-rtl);
+            } else if (in.touchX > LOGICAL_W * 0.72f) {
+                stepPage(rtl);
+            } else {
+                hudVisible_ = true;
+            }
         }
     }
 
@@ -692,7 +855,46 @@ ReaderAction ReaderScreen::update(float dt, const InputState& in, ConfigStore& c
         if (state_.page + step < state_.totalPages) {
             getOrRenderPage(state_.page + step, renderer);
         }
-        if (state_.layout == PageLayout::Double && state_.page + 1 < state_.totalPages) {
+        if (state_.layout == PageLayout::Vertical) {
+            normalizeVerticalScroll();
+            int vw = LOGICAL_W, vh = LOGICAL_H;
+            computeViewportSize(vw, vh);
+
+            int anchorW = 0, anchorH = 0;
+            computePageFittedSize(state_.page, anchorW, anchorH);
+            float maxX = std::max(0.0f, (static_cast<float>(anchorW) - static_cast<float>(vw)) * 0.5f);
+            panX_ = std::clamp(panX_, -maxX, maxX);
+
+            float halfH = static_cast<float>(vh) * 0.5f;
+            float curTop = -halfH - verticalOffset_;
+
+            // Draw preceding page edge if visible
+            if (curTop > -halfH && state_.page > 0) {
+                CachedPage* prev = getOrRenderPage(state_.page - 1, renderer);
+                int pw = 0, ph = 0;
+                if (prev) computeFittedRect(prev->w, prev->h, pw, ph);
+                else computePageFittedSize(state_.page - 1, pw, ph);
+                float cy = curTop - static_cast<float>(VERTICAL_GAP) - ph * 0.5f;
+                int sx, sy;
+                pageOffsetToScreen(panX_, cy, sx, sy);
+                drawPageRotated(prev, LOGICAL_W / 2 + sx, LOGICAL_H / 2 + sy, pw, ph);
+            }
+
+            // Draw visible stacked pages
+            for (int pIdx = state_.page; pIdx < state_.totalPages && curTop < halfH + 32.0f; ++pIdx) {
+                CachedPage* cp = getOrRenderPage(pIdx, renderer);
+                int dw = 0, dh = 0;
+                if (cp) computeFittedRect(cp->w, cp->h, dw, dh);
+                else computePageFittedSize(pIdx, dw, dh);
+                float cy = curTop + dh * 0.5f;
+                int sx, sy;
+                pageOffsetToScreen(panX_, cy, sx, sy);
+                if (cp) {
+                    drawPageRotated(cp, LOGICAL_W / 2 + sx, LOGICAL_H / 2 + sy, dw, dh);
+                }
+                curTop += static_cast<float>(dh + VERTICAL_GAP);
+            }
+        } else if (state_.layout == PageLayout::Double && state_.page + 1 < state_.totalPages) {
             getOrRenderPage(state_.page + 1, renderer);
         }
     }
@@ -719,7 +921,46 @@ void ReaderScreen::render(AeroRenderer& renderer, const AppSettings& settings, c
             else                             { sx = static_cast<int>(oy); sy = static_cast<int>(-ox); }
         };
 
-        if (state_.layout == PageLayout::Double && state_.page + 1 < state_.totalPages) {
+        if (state_.layout == PageLayout::Vertical) {
+            normalizeVerticalScroll();
+            int vw = LOGICAL_W, vh = LOGICAL_H;
+            computeViewportSize(vw, vh);
+
+            int anchorW = 0, anchorH = 0;
+            computePageFittedSize(state_.page, anchorW, anchorH);
+            float maxX = std::max(0.0f, (static_cast<float>(anchorW) - static_cast<float>(vw)) * 0.5f);
+            panX_ = std::clamp(panX_, -maxX, maxX);
+
+            float halfH = static_cast<float>(vh) * 0.5f;
+            float curTop = -halfH - verticalOffset_;
+
+            // Draw preceding page edge if visible
+            if (curTop > -halfH && state_.page > 0) {
+                CachedPage* prev = getOrRenderPage(state_.page - 1, renderer);
+                int pw = 0, ph = 0;
+                if (prev) computeFittedRect(prev->w, prev->h, pw, ph);
+                else computePageFittedSize(state_.page - 1, pw, ph);
+                float cy = curTop - static_cast<float>(VERTICAL_GAP) - ph * 0.5f;
+                int sx, sy;
+                pageOffsetToScreen(panX_, cy, sx, sy);
+                drawPageRotated(prev, LOGICAL_W / 2 + sx, LOGICAL_H / 2 + sy, pw, ph);
+            }
+
+            // Draw visible stacked pages
+            for (int pIdx = state_.page; pIdx < state_.totalPages && curTop < halfH + 32.0f; ++pIdx) {
+                CachedPage* cp = getOrRenderPage(pIdx, renderer);
+                int dw = 0, dh = 0;
+                if (cp) computeFittedRect(cp->w, cp->h, dw, dh);
+                else computePageFittedSize(pIdx, dw, dh);
+                float cy = curTop + dh * 0.5f;
+                int sx, sy;
+                pageOffsetToScreen(panX_, cy, sx, sy);
+                if (cp) {
+                    drawPageRotated(cp, LOGICAL_W / 2 + sx, LOGICAL_H / 2 + sy, dw, dh);
+                }
+                curTop += static_cast<float>(dh + VERTICAL_GAP);
+            }
+        } else if (state_.layout == PageLayout::Double && state_.page + 1 < state_.totalPages) {
             int firstIdx = state_.page;
             int secondIdx = state_.page + 1;
             int leftIdx = state_.mangaMode ? secondIdx : firstIdx;
@@ -790,11 +1031,25 @@ void ReaderScreen::render(AeroRenderer& renderer, const AppSettings& settings, c
 void ReaderScreen::renderHud(AeroRenderer& renderer, const SystemInfo& sys) {
     // Top Aero glass bar
     renderer.drawGlassPanel({ 14, 10, LOGICAL_W - 28, TOP_BAR_H - 8 }, 20, true, false, 0.9f);
-    std::string title = renderer.truncateText(displayTitle_, 780, 24, true);
-    renderer.drawText(title, 38, 26, 24, {248, 253, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
+    std::string title = renderer.truncateText(displayTitle_, 700, 23, true);
+    renderer.drawText(title, 36, 26, 23, {248, 253, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
 
+    int badgeX = 760;
+    if (state_.layout == PageLayout::Vertical) {
+        renderer.drawBadge(badgeX, 29, "VERTICAL", {0, 168, 132, 255}, 13);
+        badgeX += 96;
+    } else if (state_.layout == PageLayout::Double) {
+        renderer.drawBadge(badgeX, 29, "DOBLE", {64, 132, 218, 255}, 13);
+        badgeX += 76;
+    }
+    if (state_.rotation != 0) {
+        char rb[16];
+        std::snprintf(rb, sizeof(rb), "%d°", state_.rotation);
+        renderer.drawBadge(badgeX, 29, rb, {118, 92, 214, 255}, 13);
+        badgeX += 58;
+    }
     if (state_.mangaMode) {
-        renderer.drawBadge(840, 28, "MANGA RTL", {0, 156, 212, 255}, 14);
+        renderer.drawBadge(badgeX, 29, "MANGA", {0, 156, 212, 255}, 13);
     }
 
     renderer.drawStar(LOGICAL_W - 233, 42, 16, hasBookmarkOnCurrent());
@@ -814,53 +1069,62 @@ void ReaderScreen::renderHud(AeroRenderer& renderer, const SystemInfo& sys) {
                            {255, 255, 255, 255}, {140, 232, 255, 255}, {0, 168, 230, 255}, 1.0f, true, 2);
 
     char leftPg[32], rightPg[32];
-    std::snprintf(leftPg, sizeof(leftPg), "Pág %d", state_.page + 1);
-    std::snprintf(rightPg, sizeof(rightPg), "%d (%d%%)", state_.totalPages, static_cast<int>(frac * 100.0f + 0.5f));
+    std::snprintf(leftPg, sizeof(leftPg), "%d", state_.page + 1);
+    std::snprintf(rightPg, sizeof(rightPg), "%d  ·  %d%%", state_.totalPages, static_cast<int>(frac * 100.0f + 0.5f));
     renderer.drawText(leftPg, SCRUB_RECT.x - 16, SCRUB_RECT.y - 1, 18, {240, 252, 255, 255}, true, TextAlign::Right);
     renderer.drawText(rightPg, SCRUB_RECT.x + SCRUB_RECT.w + 16, SCRUB_RECT.y - 1, 18, {240, 252, 255, 255}, true, TextAlign::Left);
 
-    renderer.drawPillButton({ 48, LOGICAL_H - 58, 180, 40 }, "Índice (L)", drawer_ == ReaderDrawer::Toc, false, 18, true);
-    renderer.drawPillButton({ 244, LOGICAL_H - 58, 210, 40 }, "Marcadores (R)", drawer_ == ReaderDrawer::Bookmarks, false, 18, true);
-    renderer.drawPillButton({ 470, LOGICAL_H - 58, 170, 40 }, "Rotar (L3)", false, false, 18, true);
-    renderer.drawPillButton({ 656, LOGICAL_H - 58, 200, 40 }, "Ajustes (Y)", drawer_ == ReaderDrawer::Settings, false, 18, true);
-    renderer.drawPillButton({ LOGICAL_W - 220, LOGICAL_H - 58, 172, 40 }, "Cerrar (B)", false, false, 18, true);
+    IconId layIcon = (state_.layout == PageLayout::Vertical) ? IconId::ScrollVertical
+                   : (state_.layout == PageLayout::Double ? IconId::DoublePage : IconId::SinglePage);
+    char rotBuf[16];
+    std::snprintf(rotBuf, sizeof(rotBuf), "%d°", state_.rotation);
+
+    renderer.drawIconPillButton(HUD_BTN_TOC, IconId::List, "Índice", drawer_ == ReaderDrawer::Toc, false, 16, true, "L");
+    renderer.drawIconPillButton(HUD_BTN_BM, IconId::Bookmark, "Marc.", drawer_ == ReaderDrawer::Bookmarks, false, 16, true, "R");
+    renderer.drawIconPillButton(HUD_BTN_LAYOUT, layIcon, pageLayoutName(state_.layout), false, state_.layout == PageLayout::Vertical, 16, true);
+    renderer.drawIconPillButton(HUD_BTN_ROT, IconId::Rotate, rotBuf, false, state_.rotation != 0, 16, true, "L3");
+    renderer.drawIconPillButton(HUD_BTN_SET, IconId::Sliders, "Ajustes", drawer_ == ReaderDrawer::Settings, false, 16, true, "Y");
+    renderer.drawIconPillButton(HUD_BTN_CLOSE, IconId::Close, "Salir", false, false, 16, true, "B");
 }
 
 void ReaderScreen::renderSettingsDrawer(AeroRenderer& renderer, const AppSettings& settings) {
     Rect panel{ 750, 86, 510, 560 };
     renderer.drawGlassPanel(panel, 22, true, false, 0.85f);
-    renderer.drawText("Ajustes de lectura", panel.x + 24, panel.y + 18, 24,
+    renderer.drawIcon(IconId::Sliders, panel.x + 36, panel.y + 31, 22, {255, 255, 255, 255});
+    renderer.drawText("Lectura", panel.x + 56, panel.y + 18, 24,
                       {255, 255, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
     renderer.drawDivider(panel.x + 20, panel.y + 54, panel.w - 40, true);
 
     bool reflow = (doc_ && doc_->isReflowable());
-    std::vector<std::pair<std::string, std::string>> rows;
+    struct DrawerRow { IconId icon; std::string label; std::string value; };
+    std::vector<DrawerRow> rows;
     char buf[48];
 
-    rows.emplace_back("Tema de lectura", readingThemeName(state_.readingTheme));
-    rows.emplace_back("Ajuste de página", fitModeName(state_.fitMode));
-    rows.emplace_back("Disposición", pageLayoutName(state_.layout));
-    rows.emplace_back("Modo Manga (der → izq)", state_.mangaMode ? "Activado" : "Desactivado");
+    rows.push_back({IconId::Palette, "Tema", readingThemeName(state_.readingTheme)});
+    rows.push_back({IconId::Image, "Ajuste", fitModeName(state_.fitMode)});
+    rows.push_back({state_.layout == PageLayout::Vertical ? IconId::ScrollVertical : IconId::SinglePage,
+                    "Vista", pageLayoutName(state_.layout)});
+    rows.push_back({IconId::Comic, "Manga RTL", state_.mangaMode ? "Sí" : "No"});
     std::snprintf(buf, sizeof(buf), "%d°", state_.rotation);
-    rows.emplace_back("Rotación", buf);
+    rows.push_back({IconId::Rotate, "Rotación", buf});
     std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(zoom_ * 100.0f + 0.5f));
-    rows.emplace_back("Zoom", buf);
+    rows.push_back({IconId::Sliders, "Zoom", buf});
     std::snprintf(buf, sizeof(buf), "%d%%", settings.dimmerPercent);
-    rows.emplace_back("Atenuador nocturno", buf);
+    rows.push_back({IconId::Clock, "Atenuador", buf});
 
     if (reflow) {
         std::snprintf(buf, sizeof(buf), "%.0f pt", state_.epubFontSize);
-        rows.emplace_back("Tamaño de letra", buf);
+        rows.push_back({IconId::Book, "Letra", buf});
         std::snprintf(buf, sizeof(buf), "%d px", state_.epubMargin);
-        rows.emplace_back("Márgenes", buf);
+        rows.push_back({IconId::Grid, "Márgenes", buf});
         std::snprintf(buf, sizeof(buf), "%.2f", state_.epubLineHeight);
-        rows.emplace_back("Interlineado", buf);
+        rows.push_back({IconId::List, "Interlineado", buf});
     }
 
-    rows.emplace_back("Barra mini en lectura", settings.showStatusBarInReader ? "Sí" : "No");
-    rows.emplace_back("Tema Aero", aeroThemeName(settings.aeroTheme));
-    rows.emplace_back("Favorito", state_.favorite ? "★ Sí" : "☆ No");
-    rows.emplace_back("Marcador aquí", hasBookmarkOnCurrent() ? "Guardado (quitar)" : "Añadir");
+    rows.push_back({IconId::Info, "Barra mini", settings.showStatusBarInReader ? "Sí" : "No"});
+    rows.push_back({IconId::Palette, "Tema Aero", aeroThemeName(settings.aeroTheme)});
+    rows.push_back({IconId::Star, "Favorito", state_.favorite ? "Sí" : "No"});
+    rows.push_back({IconId::Bookmark, "Marcador", hasBookmarkOnCurrent() ? "Quitar" : "Guardar"});
 
     const int visibleRows = 9;
     for (int i = 0; i < visibleRows; ++i) {
@@ -874,28 +1138,37 @@ void ReaderScreen::renderSettingsDrawer(AeroRenderer& renderer, const AppSetting
         } else {
             renderer.drawGlossyBox(rr, 14, {22, 68, 112, 130}, {12, 42, 74, 145}, {150, 225, 255, 80}, 0.5f, false);
         }
-        renderer.drawText(rows[idx].first, rr.x + 16, rr.y + 10, 18, {250, 254, 255, 255}, sel);
-        renderer.drawText(rows[idx].second, rr.x + rr.w - 16, rr.y + 10, 18,
+        renderer.drawIcon(rows[idx].icon, rr.x + 24, rr.y + rr.h / 2, 18, {250, 254, 255, 240});
+        renderer.drawText(rows[idx].label, rr.x + 44, rr.y + 10, 18, {250, 254, 255, 255}, sel);
+        renderer.drawText(rows[idx].value, rr.x + rr.w - 16, rr.y + 10, 18,
                           sel ? Color{255, 255, 255, 255} : Color{165, 238, 255, 255},
                           true, TextAlign::Right);
     }
 
-    renderer.drawText("◀ ▶ cambiar   •   A alternar   •   B cerrar",
-                      panel.x + panel.w / 2, panel.y + panel.h - 28, 15,
-                      {195, 236, 255, 220}, false, TextAlign::Center);
+    int fx = panel.x + 92;
+    int fy = panel.y + panel.h - 20;
+    fx += renderer.drawButtonGlyph(fx, fy, "◀▶", true) + 6;
+    renderer.drawText("Cambiar", fx, fy - 9, 14, {210, 240, 255, 230});
+    fx += 78;
+    fx += renderer.drawButtonGlyph(fx, fy, "A", true) + 6;
+    renderer.drawText("Alternar", fx, fy - 9, 14, {210, 240, 255, 230});
+    fx += 76;
+    fx += renderer.drawButtonGlyph(fx, fy, "B", true) + 6;
+    renderer.drawText("Cerrar", fx, fy - 9, 14, {210, 240, 255, 230});
 }
 
 void ReaderScreen::renderTocDrawer(AeroRenderer& renderer) {
     Rect panel{ 24, 86, 520, 560 };
     renderer.drawGlassPanel(panel, 22, true, false, 0.85f);
-    renderer.drawText("Índice / Capítulos", panel.x + 24, panel.y + 18, 24,
+    renderer.drawIcon(IconId::List, panel.x + 36, panel.y + 31, 22, {255, 255, 255, 255});
+    renderer.drawText("Índice", panel.x + 56, panel.y + 18, 24,
                       {255, 255, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
     renderer.drawDivider(panel.x + 20, panel.y + 54, panel.w - 40, true);
 
     if (toc_.empty()) {
-        renderer.drawTextWrapped("Este documento no incluye un índice de capítulos.\n\nPuedes usar la barra inferior para saltar a cualquier página o crear marcadores.",
-                                 {panel.x + 36, panel.y + 180, panel.w - 72, 200},
-                                 19, {210, 238, 252, 230}, false, 8, TextAlign::Center);
+        renderer.drawText("Sin índice de capítulos",
+                          panel.x + panel.w / 2, panel.y + 240,
+                          19, {210, 238, 252, 220}, false, TextAlign::Center);
         return;
     }
 
@@ -926,7 +1199,8 @@ void ReaderScreen::renderTocDrawer(AeroRenderer& renderer) {
 void ReaderScreen::renderBookmarksDrawer(AeroRenderer& renderer) {
     Rect panel{ 24, 86, 500, 560 };
     renderer.drawGlassPanel(panel, 22, true, false, 0.85f);
-    renderer.drawText("Marcadores", panel.x + 24, panel.y + 18, 24,
+    renderer.drawIcon(IconId::Bookmark, panel.x + 36, panel.y + 31, 22, {255, 255, 255, 255});
+    renderer.drawText("Marcadores", panel.x + 56, panel.y + 18, 24,
                       {255, 255, 255, 255}, true, TextAlign::Left, true, {0, 12, 28, 180});
     renderer.drawDivider(panel.x + 20, panel.y + 54, panel.w - 40, true);
 
@@ -945,14 +1219,14 @@ void ReaderScreen::renderBookmarksDrawer(AeroRenderer& renderer) {
         }
         if (idx == 0) {
             std::string txt = hasBookmarkOnCurrent()
-                ? "− Quitar marcador de esta página"
-                : "+ Guardar marcador en esta página";
+                ? "− Quitar marcador"
+                : "+ Guardar marcador";
             renderer.drawText(txt, rr.x + rr.w / 2, rr.y + 9, 17, {255, 255, 255, 255}, true, TextAlign::Center);
         } else {
             const Bookmark& bm = state_.bookmarks[idx - 1];
             renderer.drawStar(rr.x + 24, rr.y + 20, 10, true);
             renderer.drawText(bm.label, rr.x + 44, rr.y + 9, 17, {248, 253, 255, 255}, sel);
-            char pg[16];
+            char pg[24];
             std::snprintf(pg, sizeof(pg), "Pág %d", bm.page + 1);
             renderer.drawText(pg, rr.x + rr.w - 14, rr.y + 9, 16, {170, 238, 255, 240}, true, TextAlign::Right);
         }

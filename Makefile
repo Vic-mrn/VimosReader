@@ -21,7 +21,7 @@ ROMFS       := romfs
 
 APP_TITLE   := Vimo's Reader
 APP_AUTHOR  := Vimo
-APP_VERSION := 1.0.0
+APP_VERSION := 1.1.0
 APP_ICON    := $(TOPDIR)/icon.jpg
 
 #---------------------------------------------------------------------------------

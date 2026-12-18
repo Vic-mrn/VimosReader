@@ -10,7 +10,7 @@ constexpr int LOGICAL_W = 1280;
 constexpr int LOGICAL_H = 720;
 
 constexpr const char* APP_NAME      = "Vimo's Reader";
-constexpr const char* APP_VERSION   = "1.0.0";
+constexpr const char* APP_VERSION   = "1.1.0";
 constexpr const char* DATA_DIR      = "sdmc:/switch/VimosReader";
 constexpr const char* DEFAULT_BOOKS = "sdmc:/Books";
 constexpr const char* ALT_BOOKS     = "sdmc:/switch/VimosReader/books";
@@ -82,6 +82,26 @@ inline const char* aeroThemeName(AeroThemeId t) {
     }
 }
 
+enum class BackgroundStyle : int {
+    Classic = 0,
+    Aurora = 1,
+    Waves = 2,
+    Minimal = 3,
+    DarkGlass = 4,
+    Count = 5,
+};
+
+inline const char* backgroundStyleName(BackgroundStyle b) {
+    switch (b) {
+        case BackgroundStyle::Classic:   return "Clásico";
+        case BackgroundStyle::Aurora:    return "Aurora";
+        case BackgroundStyle::Waves:     return "Olas";
+        case BackgroundStyle::Minimal:   return "Minimal";
+        case BackgroundStyle::DarkGlass: return "Noche";
+        default:                         return "Clásico";
+    }
+}
+
 enum class ReadingTheme : int {
     Light = 0,
     Sepia = 1,
@@ -96,8 +116,8 @@ inline const char* readingThemeName(ReadingTheme t) {
         case ReadingTheme::Light:        return "Claro";
         case ReadingTheme::Sepia:        return "Sepia";
         case ReadingTheme::Dark:         return "Noche";
-        case ReadingTheme::OLED:         return "OLED Negro";
-        case ReadingTheme::HighContrast: return "Alto contraste";
+        case ReadingTheme::OLED:         return "OLED";
+        case ReadingTheme::HighContrast: return "Contraste";
         default:                         return "Claro";
     }
 }
@@ -112,25 +132,36 @@ enum class FitMode : int {
 
 inline const char* fitModeName(FitMode m) {
     switch (m) {
-        case FitMode::FitPage:   return "Ajustar página";
-        case FitMode::FitWidth:  return "Ajustar ancho";
-        case FitMode::FitHeight: return "Ajustar alto";
-        case FitMode::Original:  return "Tamaño real";
-        default:                 return "Ajustar página";
+        case FitMode::FitPage:   return "Página";
+        case FitMode::FitWidth:  return "Ancho";
+        case FitMode::FitHeight: return "Alto";
+        case FitMode::Original:  return "Real";
+        default:                 return "Página";
     }
 }
 
 enum class PageLayout : int {
     Single = 0,
     Double = 1,
-    Count = 2,
+    Vertical = 2,
+    Count = 3,
 };
 
 inline const char* pageLayoutName(PageLayout l) {
     switch (l) {
-        case PageLayout::Single: return "Página simple";
-        case PageLayout::Double: return "Doble página";
-        default:                 return "Página simple";
+        case PageLayout::Single:   return "Simple";
+        case PageLayout::Double:   return "Doble";
+        case PageLayout::Vertical: return "Vertical";
+        default:                   return "Simple";
+    }
+}
+
+inline const char* rotationLabel(int deg) {
+    switch (deg) {
+        case 90:  return "Vertical 90°";
+        case 270: return "Vertical 270°";
+        case 180: return "Invertida";
+        default:  return "Horizontal";
     }
 }
 
@@ -140,7 +171,8 @@ enum class LibraryTab : int {
     Favorites = 2,
     Comics = 3,
     Books = 4,
-    Count = 5,
+    Settings = 5,
+    Count = 6,
 };
 
 inline const char* libraryTabName(LibraryTab t) {
@@ -150,6 +182,7 @@ inline const char* libraryTabName(LibraryTab t) {
         case LibraryTab::Favorites: return "Favoritos";
         case LibraryTab::Comics:    return "Cómics";
         case LibraryTab::Books:     return "Libros";
+        case LibraryTab::Settings:  return "Ajustes";
         default:                    return "Todos";
     }
 }
@@ -166,9 +199,19 @@ inline const char* sortModeName(SortMode s) {
     switch (s) {
         case SortMode::TitleAsc:  return "Título A-Z";
         case SortMode::TitleDesc: return "Título Z-A";
-        case SortMode::Recent:    return "Más recientes";
+        case SortMode::Recent:    return "Recientes";
         case SortMode::Format:    return "Formato";
         default:                  return "Título A-Z";
+    }
+}
+
+inline const char* sortModeShortName(SortMode s) {
+    switch (s) {
+        case SortMode::TitleAsc:  return "A-Z";
+        case SortMode::TitleDesc: return "Z-A";
+        case SortMode::Recent:    return "Reciente";
+        case SortMode::Format:    return "Tipo";
+        default:                  return "A-Z";
     }
 }
 
@@ -203,10 +246,13 @@ struct BookState {
 
 struct AppSettings {
     AeroThemeId aeroTheme = AeroThemeId::AquaCielo;
+    BackgroundStyle backgroundStyle = BackgroundStyle::Classic;
     LibraryViewMode viewMode = LibraryViewMode::Grid;
     SortMode sortMode = SortMode::TitleAsc;
     ReadingTheme defaultReadingTheme = ReadingTheme::Light;
     FitMode defaultFitMode = FitMode::FitPage;
+    PageLayout defaultPageLayout = PageLayout::Single;
+    int defaultRotation = 0; // 0, 90, 270
     float defaultEpubFontSize = 18.0f;
     int defaultEpubMargin = 28;
     float defaultEpubLineHeight = 1.45f;

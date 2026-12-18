@@ -5,6 +5,7 @@
 #include "types.hpp"
 
 #include <SDL2/SDL.h>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -13,6 +14,32 @@
 namespace vimo {
 
 enum class TextAlign { Left, Center, Right };
+
+enum class IconId : int {
+    Grid = 0,
+    List,
+    Clock,
+    Star,
+    Comic,
+    Book,
+    Gear,
+    Palette,
+    Image,
+    Refresh,
+    Trash,
+    Sliders,
+    Info,
+    Bookmark,
+    Rotate,
+    ScrollVertical,
+    DoublePage,
+    SinglePage,
+    Sort,
+    Close,
+    Alert,
+    Bubble,
+    Count,
+};
 
 struct Bubble {
     float x;
@@ -31,6 +58,8 @@ public:
 
     void setTheme(AeroThemeId theme);
     AeroThemeId themeId() const { return themeId_; }
+    void setBackgroundStyle(BackgroundStyle style);
+    BackgroundStyle backgroundStyle() const { return bgStyle_; }
     const AeroPalette& palette() const { return getAeroPalette(themeId_); }
 
     void update(float dt, bool animateBubbles);
@@ -48,6 +77,14 @@ public:
     void drawFocusGlow(Rect r, int radius = 18, float intensity = 1.0f);
     void drawPillButton(Rect r, const std::string& label, bool focused, bool active = false,
                         int fontSize = 19, bool dark = false);
+    void drawIconPillButton(Rect r, IconId icon, const std::string& label, bool focused,
+                            bool active = false, int fontSize = 17, bool dark = false,
+                            const char* keyHint = nullptr);
+    void drawIconButton(Rect r, IconId icon, bool focused, bool active = false,
+                        bool dark = false, int iconSize = 18);
+    void drawIcon(IconId id, int cx, int cy, int size, Color color);
+    int drawButtonGlyph(int leftX, int centerY, const char* label, bool dark = false);
+    void drawColorSwatch(int cx, int cy, int radius, Color top, Color bottom);
     void drawProgressBar(Rect r, float fraction);
     void drawBadge(int x, int y, const std::string& text, Color bgColor, int fontSize = 14);
     void drawStar(int cx, int cy, int radius, bool filled);
@@ -88,12 +125,14 @@ private:
     SDL_Renderer* renderer_ = nullptr;
     FontManager fonts_;
     AeroThemeId themeId_ = AeroThemeId::AquaCielo;
+    BackgroundStyle bgStyle_ = BackgroundStyle::Classic;
 
     SDL_Texture* bgTex_ = nullptr;
     SDL_Texture* bgBlurTex_ = nullptr;
     SDL_Texture* bubbleTex_ = nullptr;
     SDL_Texture* starFilledTex_ = nullptr;
     SDL_Texture* starEmptyTex_ = nullptr;
+    std::array<SDL_Texture*, static_cast<size_t>(IconId::Count)> iconCache_{};
     std::vector<Bubble> bubbles_;
 
     std::unordered_map<uint64_t, CachedTex> boxCache_;
@@ -105,6 +144,7 @@ private:
     void buildBubbleTexture();
     void buildStarTextures();
     void initBubbles();
+    SDL_Texture* getIconTex(IconId id);
     SDL_Texture* getGlossyBoxTex(int w, int h, int radius, Color top, Color bottom,
                                  Color border, uint8_t glossByte);
     CachedTex* getTextTex(const std::string& text, int size, Color color, bool bold);

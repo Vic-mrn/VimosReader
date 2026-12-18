@@ -60,6 +60,22 @@ static float sdRoundedBox(float px, float py, float bx, float by, float r) {
     return std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0f) - r;
 }
 
+static float sdCircle(float px, float py, float cx, float cy, float r) {
+    float dx = px - cx;
+    float dy = py - cy;
+    return std::sqrt(dx * dx + dy * dy) - r;
+}
+
+static float sdSegment(float px, float py, float ax, float ay, float bx, float by, float r) {
+    float pax = px - ax, pay = py - ay;
+    float bax = bx - ax, bay = by - ay;
+    float denom = bax * bax + bay * bay;
+    float h = (denom > 1e-6f) ? std::clamp((pax * bax + pay * bay) / denom, 0.0f, 1.0f) : 0.0f;
+    float dx = pax - bax * h;
+    float dy = pay - bay * h;
+    return std::sqrt(dx * dx + dy * dy) - r;
+}
+
 static void boxBlurPass(const std::vector<uint8_t>& src, std::vector<uint8_t>& tmp,
                         std::vector<uint8_t>& dst, int w, int h, int radius) {
     const float inv = 1.0f / static_cast<float>(radius * 2 + 1);
@@ -146,6 +162,12 @@ void AeroRenderer::shutdown() {
     if (bubbleTex_) SDL_DestroyTexture(bubbleTex_);
     if (starFilledTex_) SDL_DestroyTexture(starFilledTex_);
     if (starEmptyTex_) SDL_DestroyTexture(starEmptyTex_);
+    for (auto& itex : iconCache_) {
+        if (itex) {
+            SDL_DestroyTexture(itex);
+            itex = nullptr;
+        }
+    }
     bgTex_ = bgBlurTex_ = bubbleTex_ = starFilledTex_ = starEmptyTex_ = nullptr;
 
     fonts_.shutdown();
@@ -172,6 +194,12 @@ void AeroRenderer::clearCaches() {
 void AeroRenderer::setTheme(AeroThemeId theme) {
     if (theme == themeId_) return;
     themeId_ = theme;
+    rebuildWallpaper();
+}
+
+void AeroRenderer::setBackgroundStyle(BackgroundStyle style) {
+    if (style == bgStyle_) return;
+    bgStyle_ = style;
     rebuildWallpaper();
 }
 
@@ -289,55 +317,95 @@ void AeroRenderer::rebuildWallpaper() {
         for (int x = 0; x < BG_W; ++x) {
             float nx = static_cast<float>(x) / (BG_W - 1);
 
-            // Multi-stop vertical gradient
-            Color base;
-            if (ny < 0.42f) {
-                base = lerpColor(p.bgTop, p.bgMid, ny / 0.42f);
-            } else if (ny < 0.72f) {
-                base = lerpColor(p.bgMid, p.bgHorizon, (ny - 0.42f) / 0.30f);
+            float r = 0.0f, g = 0.0f, b = 0.0f;
+
+            if (bgStyle_ == BackgroundStyle::Minimal) {
+                Color top = lerpColor(p.bgTop, p.bgMid, 0.45f);
+                Color bot = lerpColor(p.bgHorizon, p.bgMid, 0.35f);
+                Color base = lerpColor(top, bot, ny);
+                r = base.r; g = base.g; b = base.b;
+                float gx = (nx - 0.50f) * 1.2f;
+                float gy = (ny - 0.25f) * 1.5f;
+                float glow = std::exp(-(gx * gx + gy * gy) * 2.2f) * 0.32f;
+                blendOver(r, g, b, p.sunGlow, glow);
+            } else if (bgStyle_ == BackgroundStyle::DarkGlass) {
+                Color dTop = lerpColor(p.darkPanelTop, {4, 12, 24, 255}, 0.55f);
+                Color dMid = lerpColor(p.bgTop, {6, 18, 34, 255}, 0.68f);
+                Color dBot = lerpColor(p.darkPanelBottom, {2, 8, 16, 255}, 0.60f);
+                Color base = (ny < 0.55f) ? lerpColor(dTop, dMid, ny / 0.55f)
+                                          : lerpColor(dMid, dBot, (ny - 0.55f) / 0.45f);
+                r = base.r; g = base.g; b = base.b;
+                float sx = (nx - 0.25f) * 1.3f;
+                float sy = (ny - 0.20f) * 1.5f;
+                blendOver(r, g, b, p.accentTop, std::exp(-(sx * sx + sy * sy) * 3.0f) * 0.22f);
+                float rx = (nx - 0.80f) * 1.2f;
+                float ry = (ny - 0.78f) * 1.4f;
+                blendOver(r, g, b, p.ribbonA, std::exp(-(rx * rx + ry * ry) * 2.8f) * 0.18f);
+            } else if (bgStyle_ == BackgroundStyle::Aurora) {
+                Color aTop = lerpColor(p.bgTop, {4, 18, 48, 255}, 0.45f);
+                Color aMid = lerpColor(p.bgMid, p.bgTop, 0.35f);
+                Color aBot = lerpColor(p.bgBottom, {6, 28, 52, 255}, 0.55f);
+                Color base = (ny < 0.5f) ? lerpColor(aTop, aMid, ny * 2.0f)
+                                         : lerpColor(aMid, aBot, (ny - 0.5f) * 2.0f);
+                r = base.r; g = base.g; b = base.b;
+                for (int k = 0; k < 3; ++k) {
+                    float kf = static_cast<float>(k);
+                    float wave = 0.28f + kf * 0.18f + 0.14f * std::sin(nx * (3.2f + kf * 1.1f) + kf * 1.4f);
+                    float dist = std::fabs(ny - wave);
+                    float curtain = std::exp(-std::pow(dist / (0.14f + kf * 0.03f), 2.0f));
+                    float ripple = 0.65f + 0.35f * std::sin(nx * 18.0f + ny * 6.0f + kf * 2.0f);
+                    Color col = (k == 0) ? p.ribbonA : (k == 1 ? p.ribbonB : p.ribbonC);
+                    blendOver(r, g, b, col, curtain * ripple * 0.75f);
+                }
+            } else if (bgStyle_ == BackgroundStyle::Waves) {
+                Color base = lerpColor(p.bgTop, p.bgHorizon, ny);
+                r = base.r; g = base.g; b = base.b;
+                for (int k = 0; k < 4; ++k) {
+                    float kf = static_cast<float>(k);
+                    float line = 0.38f + kf * 0.16f + 0.06f * std::sin(nx * PI_F * (1.8f + kf * 0.45f) + kf * 1.1f);
+                    float fill = smoothstep(line - 0.02f, line + 0.10f, ny);
+                    float rim = std::exp(-std::pow((ny - line) / 0.012f, 2.0f)) * 0.45f;
+                    Color wc = lerpColor(p.bgMid, p.bgBottom, kf / 3.0f);
+                    wc.a = 155;
+                    blendOver(r, g, b, wc, fill);
+                    blendOver(r, g, b, {255, 255, 255, 255}, rim);
+                }
             } else {
-                base = lerpColor(p.bgHorizon, p.bgBottom, (ny - 0.72f) / 0.28f);
-            }
+                // Classic Frutiger Aero: multi-stop vertical gradient + ribbons + hill
+                Color base;
+                if (ny < 0.42f) {
+                    base = lerpColor(p.bgTop, p.bgMid, ny / 0.42f);
+                } else if (ny < 0.72f) {
+                    base = lerpColor(p.bgMid, p.bgHorizon, (ny - 0.42f) / 0.30f);
+                } else {
+                    base = lerpColor(p.bgHorizon, p.bgBottom, (ny - 0.72f) / 0.28f);
+                }
+                r = base.r; g = base.g; b = base.b;
 
-            float r = base.r, g = base.g, b = base.b;
+                float sx = (nx - 0.72f) * 1.35f;
+                float sy = (ny - 0.22f) * 1.85f;
+                blendOver(r, g, b, p.sunGlow, std::exp(-(sx * sx + sy * sy) * 3.2f));
 
-            // Radiant sky/sun bloom
-            float sx = (nx - 0.72f) * 1.35f;
-            float sy = (ny - 0.22f) * 1.85f;
-            float sun = std::exp(-(sx * sx + sy * sy) * 3.2f);
-            blendOver(r, g, b, p.sunGlow, sun);
+                float lx = (nx - 0.16f) * 1.25f;
+                float ly = (ny - 0.34f) * 1.45f;
+                blendOver(r, g, b, p.ribbonA, std::exp(-(lx * lx + ly * ly) * 2.8f) * 0.48f);
 
-            // Secondary left cyan radiance
-            float lx = (nx - 0.16f) * 1.25f;
-            float ly = (ny - 0.34f) * 1.45f;
-            float leftGlow = std::exp(-(lx * lx + ly * ly) * 2.8f) * 0.48f;
-            blendOver(r, g, b, p.ribbonA, leftGlow);
+                float w1 = 0.36f + 0.14f * std::sin(nx * 4.2f + 0.4f) - 0.08f * nx;
+                blendOver(r, g, b, p.ribbonA, std::exp(-std::pow((ny - w1) / 0.11f, 2.0f)));
+                blendOver(r, g, b, p.ribbonC, std::exp(-std::pow((ny - w1) / 0.022f, 2.0f)) * 0.55f);
 
-            // Sweeping Frutiger Aero aurora/light ribbons
-            float w1 = 0.36f + 0.14f * std::sin(nx * 4.2f + 0.4f) - 0.08f * nx;
-            float band1 = std::exp(-std::pow((ny - w1) / 0.11f, 2.0f));
-            float crest1 = std::exp(-std::pow((ny - w1) / 0.022f, 2.0f)) * 0.55f;
-            blendOver(r, g, b, p.ribbonA, band1);
-            blendOver(r, g, b, p.ribbonC, crest1);
+                float w2 = 0.56f + 0.12f * std::cos(nx * 3.6f - 0.8f) + 0.05f * std::sin(nx * 6.5f);
+                blendOver(r, g, b, p.ribbonB, std::exp(-std::pow((ny - w2) / 0.12f, 2.0f)));
+                blendOver(r, g, b, p.ribbonC, std::exp(-std::pow((ny - w2) / 0.018f, 2.0f)) * 0.50f);
 
-            float w2 = 0.56f + 0.12f * std::cos(nx * 3.6f - 0.8f) + 0.05f * std::sin(nx * 6.5f);
-            float band2 = std::exp(-std::pow((ny - w2) / 0.12f, 2.0f));
-            float crest2 = std::exp(-std::pow((ny - w2) / 0.018f, 2.0f)) * 0.50f;
-            blendOver(r, g, b, p.ribbonB, band2);
-            blendOver(r, g, b, p.ribbonC, crest2);
+                float hill = 0.78f - 0.10f * std::sin(nx * PI_F * 1.05f - 0.15f);
+                blendOver(r, g, b, p.horizonGlow, smoothstep(hill - 0.04f, hill + 0.18f, ny) * 0.88f);
+                blendOver(r, g, b, {255, 255, 255, 255}, std::exp(-std::pow((ny - hill) / 0.018f, 2.0f)) * 0.42f);
 
-            // Sweeping curved lower horizon hill/wave glow
-            float hill = 0.78f - 0.10f * std::sin(nx * PI_F * 1.05f - 0.15f);
-            float hillMask = smoothstep(hill - 0.04f, hill + 0.18f, ny);
-            blendOver(r, g, b, p.horizonGlow, hillMask * 0.88f);
-            float hillRim = std::exp(-std::pow((ny - hill) / 0.018f, 2.0f)) * 0.42f;
-            blendOver(r, g, b, {255, 255, 255, 255}, hillRim);
-
-            // Subtle sweeping diagonal glass arc sheen
-            float arcY = 0.18f + 0.24f * (nx - 0.35f) * (nx - 0.35f);
-            if (ny < arcY) {
-                float sheen = smoothstep(arcY, arcY - 0.25f, ny) * 0.12f;
-                blendOver(r, g, b, {255, 255, 255, 255}, sheen);
+                float arcY = 0.18f + 0.24f * (nx - 0.35f) * (nx - 0.35f);
+                if (ny < arcY) {
+                    blendOver(r, g, b, {255, 255, 255, 255}, smoothstep(arcY, arcY - 0.25f, ny) * 0.12f);
+                }
             }
 
             size_t idx = static_cast<size_t>((y * BG_W + x) * 4);
@@ -699,6 +767,339 @@ void AeroRenderer::drawStar(int cx, int cy, int radius, bool filled) {
     if (!t) return;
     SDL_Rect dst{ cx - radius, cy - radius, radius * 2, radius * 2 };
     SDL_RenderCopy(renderer_, t, nullptr, &dst);
+}
+
+SDL_Texture* AeroRenderer::getIconTex(IconId id) {
+    size_t idx = static_cast<size_t>(id);
+    if (idx >= iconCache_.size()) return nullptr;
+    if (iconCache_[idx]) return iconCache_[idx];
+
+    const int S = 48;
+    std::vector<uint8_t> px(S * S * 4, 0);
+
+    for (int y = 0; y < S; ++y) {
+        float py = (y + 0.5f) / S * 2.0f - 1.0f; // -1..1
+        for (int x = 0; x < S; ++x) {
+            float pxv = (x + 0.5f) / S * 2.0f - 1.0f; // -1..1
+            float d = 10.0f;
+
+            switch (id) {
+                case IconId::Grid: {
+                    float a = sdRoundedBox(pxv + 0.38f, py + 0.38f, 0.26f, 0.26f, 0.08f);
+                    float b = sdRoundedBox(pxv - 0.38f, py + 0.38f, 0.26f, 0.26f, 0.08f);
+                    float c = sdRoundedBox(pxv + 0.38f, py - 0.38f, 0.26f, 0.26f, 0.08f);
+                    float e = sdRoundedBox(pxv - 0.38f, py - 0.38f, 0.26f, 0.26f, 0.08f);
+                    d = std::min(std::min(a, b), std::min(c, e));
+                    break;
+                }
+                case IconId::List: {
+                    for (int i = -1; i <= 1; ++i) {
+                        float yy = i * 0.44f;
+                        d = std::min(d, sdCircle(pxv, py, -0.58f, yy, 0.11f));
+                        d = std::min(d, sdSegment(pxv, py, -0.26f, yy, 0.66f, yy, 0.095f));
+                    }
+                    break;
+                }
+                case IconId::Clock: {
+                    float ring = std::fabs(sdCircle(pxv, py, 0.0f, 0.0f, 0.68f)) - 0.10f;
+                    float h1 = sdSegment(pxv, py, 0.0f, 0.0f, 0.0f, -0.40f, 0.09f);
+                    float h2 = sdSegment(pxv, py, 0.0f, 0.0f, 0.34f, 0.18f, 0.085f);
+                    d = std::min(ring, std::min(h1, h2));
+                    break;
+                }
+                case IconId::Star: {
+                    float ang = std::atan2(py, pxv) + PI_F * 0.5f;
+                    float rad = std::sqrt(pxv * pxv + py * py);
+                    float sector = PI_F * 2.0f / 5.0f;
+                    float a = std::fmod(ang + PI_F * 2.0f, sector) - sector * 0.5f;
+                    float t = std::fabs(a) / (sector * 0.5f);
+                    d = rad - (0.78f * (1.0f - t) + 0.34f * t);
+                    break;
+                }
+                case IconId::Comic: {
+                    float frame = std::fabs(sdRoundedBox(pxv, py, 0.68f, 0.62f, 0.14f)) - 0.09f;
+                    float vdiv = sdSegment(pxv, py, -0.08f, -0.58f, 0.08f, 0.58f, 0.075f);
+                    float hdiv = sdSegment(pxv, py, 0.02f, -0.02f, 0.64f, 0.10f, 0.075f);
+                    d = std::min(frame, std::min(vdiv, hdiv));
+                    break;
+                }
+                case IconId::Book: {
+                    float left = sdRoundedBox(pxv + 0.38f, py, 0.32f, 0.54f, 0.08f);
+                    float right = sdRoundedBox(pxv - 0.38f, py, 0.32f, 0.54f, 0.08f);
+                    float lIn = sdRoundedBox(pxv + 0.38f, py, 0.16f, 0.38f, 0.03f);
+                    float rIn = sdRoundedBox(pxv - 0.38f, py, 0.16f, 0.38f, 0.03f);
+                    float spine = sdSegment(pxv, py, 0.0f, -0.50f, 0.0f, 0.52f, 0.075f);
+                    d = std::min(std::max(left, -lIn), std::max(right, -rIn));
+                    d = std::min(d, spine);
+                    break;
+                }
+                case IconId::Gear: {
+                    float ang = std::atan2(py, pxv);
+                    float rad = std::sqrt(pxv * pxv + py * py);
+                    float teeth = 0.60f + 0.14f * std::max(-0.2f, std::cos(ang * 8.0f));
+                    float outer = rad - teeth;
+                    float inner = 0.28f - rad;
+                    d = std::max(outer, inner);
+                    break;
+                }
+                case IconId::Palette: {
+                    float body = sdCircle(pxv, py, 0.0f, 0.0f, 0.72f);
+                    float notch = sdCircle(pxv, py, 0.42f, 0.38f, 0.28f);
+                    float d1 = sdCircle(pxv, py, -0.32f, -0.22f, 0.12f);
+                    float d2 = sdCircle(pxv, py, 0.02f, -0.38f, 0.12f);
+                    float d3 = sdCircle(pxv, py, 0.34f, -0.18f, 0.12f);
+                    float d4 = sdCircle(pxv, py, -0.26f, 0.22f, 0.12f);
+                    d = std::max(body, -notch);
+                    d = std::max(d, -std::min(std::min(d1, d2), std::min(d3, d4)));
+                    break;
+                }
+                case IconId::Image: {
+                    float frame = std::fabs(sdRoundedBox(pxv, py, 0.68f, 0.56f, 0.12f)) - 0.085f;
+                    float sun = sdCircle(pxv, py, -0.32f, -0.20f, 0.13f);
+                    float m1 = sdSegment(pxv, py, -0.50f, 0.38f, -0.04f, -0.08f, 0.085f);
+                    float m2 = sdSegment(pxv, py, -0.04f, -0.08f, 0.20f, 0.16f, 0.085f);
+                    float m3 = sdSegment(pxv, py, 0.06f, 0.26f, 0.34f, -0.06f, 0.085f);
+                    float m4 = sdSegment(pxv, py, 0.34f, -0.06f, 0.54f, 0.38f, 0.085f);
+                    d = std::min(std::min(frame, sun), std::min(std::min(m1, m2), std::min(m3, m4)));
+                    break;
+                }
+                case IconId::Refresh: {
+                    float ang = std::atan2(py, pxv);
+                    float rad = std::sqrt(pxv * pxv + py * py);
+                    float arc = std::fabs(rad - 0.56f) - 0.105f;
+                    if (ang > -0.45f && ang < 0.75f) arc = 1.0f;
+                    float a1 = sdSegment(pxv, py, 0.52f, -0.22f, 0.22f, -0.26f, 0.095f);
+                    float a2 = sdSegment(pxv, py, 0.52f, -0.22f, 0.54f, -0.56f, 0.095f);
+                    d = std::min(arc, std::min(a1, a2));
+                    break;
+                }
+                case IconId::Trash: {
+                    float lid = sdSegment(pxv, py, -0.56f, -0.44f, 0.56f, -0.44f, 0.09f);
+                    float hdl = sdSegment(pxv, py, -0.22f, -0.64f, 0.22f, -0.64f, 0.08f);
+                    float body = std::fabs(sdRoundedBox(pxv, py - 0.16f, 0.42f, 0.48f, 0.10f)) - 0.085f;
+                    float b1 = sdSegment(pxv, py, -0.14f, -0.12f, -0.14f, 0.40f, 0.07f);
+                    float b2 = sdSegment(pxv, py, 0.14f, -0.12f, 0.14f, 0.40f, 0.07f);
+                    d = std::min(std::min(lid, hdl), std::min(body, std::min(b1, b2)));
+                    break;
+                }
+                case IconId::Sliders: {
+                    float r1 = sdSegment(pxv, py, -0.64f, -0.44f, 0.64f, -0.44f, 0.08f);
+                    float r2 = sdSegment(pxv, py, -0.64f, 0.0f, 0.64f, 0.0f, 0.08f);
+                    float r3 = sdSegment(pxv, py, -0.64f, 0.44f, 0.64f, 0.44f, 0.08f);
+                    float k1 = sdCircle(pxv, py, -0.24f, -0.44f, 0.18f);
+                    float k2 = sdCircle(pxv, py, 0.28f, 0.0f, 0.18f);
+                    float k3 = sdCircle(pxv, py, -0.06f, 0.44f, 0.18f);
+                    d = std::min(std::min(r1, std::min(r2, r3)), std::min(k1, std::min(k2, k3)));
+                    break;
+                }
+                case IconId::Info: {
+                    float ring = std::fabs(sdCircle(pxv, py, 0.0f, 0.0f, 0.68f)) - 0.095f;
+                    float dot = sdCircle(pxv, py, 0.0f, -0.32f, 0.105f);
+                    float stem = sdSegment(pxv, py, 0.0f, -0.04f, 0.0f, 0.38f, 0.095f);
+                    d = std::min(ring, std::min(dot, stem));
+                    break;
+                }
+                case IconId::Bookmark: {
+                    float box = sdRoundedBox(pxv, py + 0.02f, 0.44f, 0.68f, 0.12f);
+                    float cut = py - (0.34f + std::fabs(pxv) * 0.85f);
+                    d = std::max(box, cut);
+                    break;
+                }
+                case IconId::Rotate: {
+                    float ang = std::atan2(py, pxv);
+                    float rad = std::sqrt(pxv * pxv + py * py);
+                    float arc = std::fabs(rad - 0.56f) - 0.10f;
+                    if (ang > -2.35f && ang < -0.95f) arc = 1.0f;
+                    float a1 = sdSegment(pxv, py, -0.38f, -0.40f, -0.44f, -0.06f, 0.09f);
+                    float a2 = sdSegment(pxv, py, -0.38f, -0.40f, -0.06f, -0.44f, 0.09f);
+                    float inner = sdRoundedBox(pxv, py + 0.04f, 0.18f, 0.24f, 0.05f);
+                    d = std::min(std::min(arc, inner), std::min(a1, a2));
+                    break;
+                }
+                case IconId::ScrollVertical: {
+                    float top = std::fabs(sdRoundedBox(pxv, py + 0.44f, 0.42f, 0.24f, 0.08f)) - 0.08f;
+                    float bot = std::fabs(sdRoundedBox(pxv, py - 0.44f, 0.42f, 0.24f, 0.08f)) - 0.08f;
+                    float line = sdSegment(pxv, py, 0.0f, -0.10f, 0.0f, 0.12f, 0.08f);
+                    float al = sdSegment(pxv, py, 0.0f, 0.14f, -0.16f, -0.02f, 0.075f);
+                    float ar = sdSegment(pxv, py, 0.0f, 0.14f, 0.16f, -0.02f, 0.075f);
+                    d = std::min(std::min(top, bot), std::min(line, std::min(al, ar)));
+                    break;
+                }
+                case IconId::DoublePage: {
+                    float l = std::fabs(sdRoundedBox(pxv + 0.36f, py, 0.28f, 0.56f, 0.09f)) - 0.085f;
+                    float r = std::fabs(sdRoundedBox(pxv - 0.36f, py, 0.28f, 0.56f, 0.09f)) - 0.085f;
+                    d = std::min(l, r);
+                    break;
+                }
+                case IconId::SinglePage: {
+                    float p1 = std::fabs(sdRoundedBox(pxv, py, 0.46f, 0.62f, 0.10f)) - 0.09f;
+                    float l1 = sdSegment(pxv, py, -0.22f, -0.22f, 0.22f, -0.22f, 0.07f);
+                    float l2 = sdSegment(pxv, py, -0.22f, 0.04f, 0.22f, 0.04f, 0.07f);
+                    float l3 = sdSegment(pxv, py, -0.22f, 0.30f, 0.08f, 0.30f, 0.07f);
+                    d = std::min(p1, std::min(l1, std::min(l2, l3)));
+                    break;
+                }
+                case IconId::Sort: {
+                    float b1 = sdSegment(pxv, py, -0.60f, -0.40f, 0.60f, -0.40f, 0.095f);
+                    float b2 = sdSegment(pxv, py, -0.60f, 0.0f, 0.26f, 0.0f, 0.095f);
+                    float b3 = sdSegment(pxv, py, -0.60f, 0.40f, -0.06f, 0.40f, 0.095f);
+                    d = std::min(b1, std::min(b2, b3));
+                    break;
+                }
+                case IconId::Close: {
+                    float s1 = sdSegment(pxv, py, -0.50f, -0.50f, 0.50f, 0.50f, 0.115f);
+                    float s2 = sdSegment(pxv, py, 0.50f, -0.50f, -0.50f, 0.50f, 0.115f);
+                    d = std::min(s1, s2);
+                    break;
+                }
+                case IconId::Alert: {
+                    float e1 = sdSegment(pxv, py, 0.0f, -0.62f, -0.62f, 0.54f, 0.095f);
+                    float e2 = sdSegment(pxv, py, 0.0f, -0.62f, 0.62f, 0.54f, 0.095f);
+                    float e3 = sdSegment(pxv, py, -0.62f, 0.54f, 0.62f, 0.54f, 0.095f);
+                    float bar = sdSegment(pxv, py, 0.0f, -0.22f, 0.0f, 0.12f, 0.085f);
+                    float dot = sdCircle(pxv, py, 0.0f, 0.34f, 0.09f);
+                    d = std::min(std::min(e1, std::min(e2, e3)), std::min(bar, dot));
+                    break;
+                }
+                case IconId::Bubble: {
+                    float c1 = std::fabs(sdCircle(pxv, py, -0.14f, 0.12f, 0.46f)) - 0.09f;
+                    float c2 = std::fabs(sdCircle(pxv, py, 0.42f, -0.36f, 0.24f)) - 0.075f;
+                    float sp = sdCircle(pxv, py, -0.30f, -0.04f, 0.10f);
+                    d = std::min(std::min(c1, c2), sp);
+                    break;
+                }
+                default:
+                    break;
+            }
+
+            float alpha = smoothstep(0.06f, -0.05f, d);
+            if (alpha <= 0.001f) continue;
+            size_t pi = static_cast<size_t>((y * S + x) * 4);
+            px[pi + 0] = 255;
+            px[pi + 1] = 255;
+            px[pi + 2] = 255;
+            px[pi + 3] = clampU8(alpha * 255.0f);
+        }
+    }
+
+    SDL_Texture* tex = createTextureFromRGBA(px.data(), S, S);
+    iconCache_[idx] = tex;
+    return tex;
+}
+
+void AeroRenderer::drawIcon(IconId id, int cx, int cy, int size, Color color) {
+    SDL_Texture* tex = getIconTex(id);
+    if (!tex) return;
+    SDL_SetTextureColorMod(tex, color.r, color.g, color.b);
+    SDL_SetTextureAlphaMod(tex, color.a);
+    SDL_Rect dst{ cx - size / 2, cy - size / 2, size, size };
+    SDL_RenderCopy(renderer_, tex, nullptr, &dst);
+    SDL_SetTextureColorMod(tex, 255, 255, 255);
+    SDL_SetTextureAlphaMod(tex, 255);
+}
+
+int AeroRenderer::drawButtonGlyph(int leftX, int centerY, const char* label, bool dark) {
+    if (!label || !label[0]) return 0;
+    const AeroPalette& p = palette();
+    int len = static_cast<int>(std::strlen(label));
+    int fs = (len <= 1) ? 14 : 12;
+    int tw = measureTextWidth(label, fs, true);
+    int h = 24;
+    int w = (len <= 1) ? 24 : std::max(28, tw + 14);
+    Rect r{ leftX, centerY - h / 2, w, h };
+
+    Color top = dark ? Color{56, 118, 172, 235} : Color{250, 254, 255, 245};
+    Color bot = dark ? Color{22, 64, 108, 240} : Color{186, 224, 246, 235};
+    Color brd = dark ? Color{155, 232, 255, 230} : p.accentBottom;
+    Color tc = dark ? Color{255, 255, 255, 255} : p.textPrimary;
+
+    drawGlossyBox(r, h / 2, top, bot, brd, 0.85f, false);
+    drawText(label, r.x + r.w / 2, r.y + (r.h - fs) / 2 - 2, fs, tc, true, TextAlign::Center);
+    return w;
+}
+
+void AeroRenderer::drawIconButton(Rect r, IconId icon, bool focused, bool active,
+                                  bool dark, int iconSize) {
+    const AeroPalette& p = palette();
+    int rad = r.h / 2;
+    Color ic = p.textPrimary;
+    if (focused) {
+        drawFocusGlow(r, rad, 0.92f);
+        drawGlossyBox(r, rad, p.accentTop, p.accentBottom, p.accentBorder, 1.0f, true, 3);
+        ic = p.textOnAccent;
+    } else if (active) {
+        Color at = lerpColor(p.accentTop, p.pillTop, 0.18f);
+        Color ab = lerpColor(p.accentBottom, p.pillBottom, 0.18f);
+        drawGlossyBox(r, rad, at, ab, p.accentBorder, 0.95f, true, 2);
+        ic = p.textOnAccent;
+    } else if (dark) {
+        drawGlossyBox(r, rad, {30, 88, 138, 210}, {14, 52, 92, 220}, p.darkPanelBorder, 0.85f, false);
+        ic = p.textOnDark;
+    } else {
+        drawGlossyBox(r, rad, p.pillTop, p.pillBottom, p.pillBorder, 0.90f, true, 2);
+        ic = p.textPrimary;
+    }
+    drawIcon(icon, r.x + r.w / 2, r.y + r.h / 2, iconSize, ic);
+}
+
+void AeroRenderer::drawIconPillButton(Rect r, IconId icon, const std::string& label, bool focused,
+                                      bool active, int fontSize, bool dark, const char* keyHint) {
+    const AeroPalette& p = palette();
+    int rad = r.h / 2;
+    Color tc = p.textPrimary;
+    Color sc = p.textShadowLight;
+    bool bold = (focused || active);
+
+    if (focused) {
+        drawFocusGlow(r, rad, 0.92f);
+        drawGlossyBox(r, rad, p.accentTop, p.accentBottom, p.accentBorder, 1.0f, true, 3);
+        tc = p.textOnAccent;
+        sc = {0, 42, 84, 180};
+    } else if (active) {
+        Color at = lerpColor(p.accentTop, p.pillTop, 0.18f);
+        Color ab = lerpColor(p.accentBottom, p.pillBottom, 0.18f);
+        drawGlossyBox(r, rad, at, ab, p.accentBorder, 0.95f, true, 2);
+        tc = p.textOnAccent;
+        sc = {0, 42, 84, 160};
+    } else if (dark) {
+        drawGlossyBox(r, rad, {30, 88, 138, 210}, {14, 52, 92, 220}, p.darkPanelBorder, 0.85f, false);
+        tc = p.textOnDark;
+        sc = {0, 14, 30, 150};
+    } else {
+        drawGlossyBox(r, rad, p.pillTop, p.pillBottom, p.pillBorder, 0.90f, true, 2);
+        tc = p.textPrimary;
+        sc = p.textShadowLight;
+    }
+
+    int iconSz = std::clamp(fontSize + 1, 14, 22);
+    int gap = label.empty() ? 0 : 7;
+    int tw = label.empty() ? 0 : measureTextWidth(label, fontSize, bold);
+    int hintW = 0;
+    int hintGap = 0;
+    if (keyHint && keyHint[0]) {
+        int hlen = static_cast<int>(std::strlen(keyHint));
+        hintW = (hlen <= 1) ? 24 : std::max(28, measureTextWidth(keyHint, 12, true) + 14);
+        hintGap = 8;
+    }
+    int totalW = iconSz + gap + tw + hintGap + hintW;
+    int startX = r.x + (r.w - totalW) / 2;
+    int cy = r.y + r.h / 2;
+
+    drawIcon(icon, startX + iconSz / 2, cy, iconSz, tc);
+    int curX = startX + iconSz + gap;
+    if (!label.empty()) {
+        drawText(label, curX, r.y + (r.h - fontSize) / 2 - 2, fontSize, tc, bold,
+                 TextAlign::Left, true, sc);
+        curX += tw;
+    }
+    if (hintW > 0) {
+        drawButtonGlyph(curX + hintGap, cy, keyHint, dark || focused || active);
+    }
+}
+
+void AeroRenderer::drawColorSwatch(int cx, int cy, int radius, Color top, Color bottom) {
+    Rect r{ cx - radius, cy - radius, radius * 2, radius * 2 };
+    drawGlossyBox(r, radius, top, bottom, {255, 255, 255, 240}, 0.95f, false);
 }
 
 void AeroRenderer::drawRectFilled(Rect r, Color c) {

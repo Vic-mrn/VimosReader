@@ -68,10 +68,16 @@ bool ConfigStore::load() {
 
     if (const auto* s = root.get("settings"); s && s->isObject()) {
         settings.aeroTheme = clampEnum(s->getInt("aeroTheme", 0), AeroThemeId::Count, AeroThemeId::AquaCielo);
+        settings.backgroundStyle = clampEnum(s->getInt("backgroundStyle", 0), BackgroundStyle::Count, BackgroundStyle::Classic);
         settings.viewMode = (s->getInt("viewMode", 0) == 1) ? LibraryViewMode::List : LibraryViewMode::Grid;
         settings.sortMode = clampEnum(s->getInt("sortMode", 0), SortMode::Count, SortMode::TitleAsc);
         settings.defaultReadingTheme = clampEnum(s->getInt("defaultReadingTheme", 0), ReadingTheme::Count, ReadingTheme::Light);
         settings.defaultFitMode = clampEnum(s->getInt("defaultFitMode", 0), FitMode::Count, FitMode::FitPage);
+        settings.defaultPageLayout = clampEnum(s->getInt("defaultPageLayout", 0), PageLayout::Count, PageLayout::Single);
+        {
+            int drot = s->getInt("defaultRotation", 0);
+            settings.defaultRotation = (drot == 90 || drot == 270) ? drot : 0;
+        }
         settings.defaultEpubFontSize = std::clamp(s->getFloat("defaultEpubFontSize", 18.0f), 11.0f, 38.0f);
         settings.defaultEpubMargin = std::clamp(s->getInt("defaultEpubMargin", 28), 8, 96);
         settings.defaultEpubLineHeight = std::clamp(s->getFloat("defaultEpubLineHeight", 1.45f), 1.1f, 2.2f);
@@ -129,10 +135,13 @@ bool ConfigStore::save() const {
 
     JsonValue s = JsonValue::makeObject();
     s.set("aeroTheme", JsonValue(static_cast<int>(settings.aeroTheme)));
+    s.set("backgroundStyle", JsonValue(static_cast<int>(settings.backgroundStyle)));
     s.set("viewMode", JsonValue(static_cast<int>(settings.viewMode)));
     s.set("sortMode", JsonValue(static_cast<int>(settings.sortMode)));
     s.set("defaultReadingTheme", JsonValue(static_cast<int>(settings.defaultReadingTheme)));
     s.set("defaultFitMode", JsonValue(static_cast<int>(settings.defaultFitMode)));
+    s.set("defaultPageLayout", JsonValue(static_cast<int>(settings.defaultPageLayout)));
+    s.set("defaultRotation", JsonValue(settings.defaultRotation));
     s.set("defaultEpubFontSize", JsonValue(settings.defaultEpubFontSize));
     s.set("defaultEpubMargin", JsonValue(settings.defaultEpubMargin));
     s.set("defaultEpubLineHeight", JsonValue(settings.defaultEpubLineHeight));
@@ -200,6 +209,8 @@ BookState& ConfigStore::getOrCreateBook(const std::string& path, BookFormat form
     BookState st;
     st.path = path;
     st.fitMode = settings.defaultFitMode;
+    st.layout = settings.defaultPageLayout;
+    st.rotation = settings.defaultRotation;
     st.readingTheme = isComicFormat(format) ? ReadingTheme::Light : settings.defaultReadingTheme;
     st.mangaMode = isComicFormat(format) && settings.defaultMangaForComics;
     st.epubFontSize = settings.defaultEpubFontSize;

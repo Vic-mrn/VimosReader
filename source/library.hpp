@@ -28,6 +28,7 @@ public:
     void pumpCovers(AeroRenderer& renderer, int firstVisible, int lastVisible, bool lowMemoryMode);
     SDL_Texture* getCoverTexture(int bookIndex);
     void registerCover(const std::string& path, const RenderedPage& page, AeroRenderer& renderer);
+    void clearCoverCache();
 
     int totalScanned() const { return static_cast<int>(books_.size()); }
 

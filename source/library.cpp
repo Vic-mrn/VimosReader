@@ -74,6 +74,10 @@ void Library::scan(const ConfigStore& config) {
 
 void Library::rebuildView(LibraryTab tab, SortMode sort, const ConfigStore& config) {
     visible_.clear();
+    if (tab == LibraryTab::Settings) {
+        return;
+    }
+
     for (int i = 0; i < static_cast<int>(books_.size()); ++i) {
         const BookEntry& b = books_[i];
         const BookState* st = config.findBook(b.path);
@@ -223,6 +227,24 @@ void Library::registerCover(const std::string& path, const RenderedPage& page, A
     if (it == coverCache_.end()) {
         SDL_Texture* tex = renderer.createTextureFromRGBA(page.rgba.data(), page.width, page.height);
         if (tex) coverCache_[path] = { tex, tick_ };
+    }
+}
+
+void Library::clearCoverCache() {
+    for (auto& kv : coverCache_) {
+        if (kv.second.tex) SDL_DestroyTexture(kv.second.tex);
+    }
+    coverCache_.clear();
+    for (auto& b : books_) {
+        b.coverAttempted = false;
+    }
+    std::error_code ec;
+    if (fs::exists(COVERS_DIR, ec)) {
+        for (const auto& entry : fs::directory_iterator(COVERS_DIR, ec)) {
+            if (entry.is_regular_file(ec)) {
+                fs::remove(entry.path(), ec);
+            }
+        }
     }
 }
 
