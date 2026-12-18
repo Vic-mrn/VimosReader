@@ -1,0 +1,10 @@
+build/
+*.nro
+*.nacp
+*.elf
+*.map
+*.o
+*.d
+icon.jpg
+.DS_Store
+Thumbs.db
